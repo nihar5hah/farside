@@ -303,5 +303,5 @@ Farside/
 
 - Farside is [MIT licensed](LICENSE).
 - Re-sign on iPhone uses [isideload](https://github.com/nab138/isideload) and [idevice](https://github.com/jkcoxson/idevice), both MIT licensed.
-- The launch video's music is "Voxel Revolution" by Kevin MacLeod ([incompetech.com](https://incompetech.com)), licensed under [Creative Commons: By Attribution 4.0](http://creativecommons.org/licenses/by/4.0/).
+- The launch video's music is "Nowhere Land" by Kevin MacLeod ([incompetech.com](https://incompetech.com)), licensed under [Creative Commons: By Attribution 4.0](http://creativecommons.org/licenses/by/4.0/).
 - Aside is a product of its own makers. Farside is not affiliated with or endorsed by them.
