@@ -215,9 +215,9 @@ Optional. The iPhone renews and updates Farside itself with your free Apple ID, 
 
 **Update on iPhone:**
 1. On the Mac, commit the change and publish it: `node Mac/release.mjs 1.3.1 --notes "What changed"`.
-2. On the iPhone: Farside App → **Check for Update** → **Update on iPhone**. Farside downloads the signed update, checks it, then re-signs and installs it.
+2. On the iPhone: tap **Farside x.y is ready** on the home screen (or Farside App → **Check for Update**), then **Update on iPhone**. Farside downloads the signed update, checks it, then re-signs and installs it.
 
-The first Check for Update needs one connection to the Mac (Wi-Fi or Tailscale). That is how the Mac hands this iPhone its update session. After that the iPhone refreshes the session itself.
+Farside picks up its update session by itself the first time it reaches your Mac after pairing, with no tap. After that it works anywhere: it checks for a new build when it opens (at most once an hour), shows **Farside x.y is ready** on the home screen, and the iPhone refreshes its session itself.
 
 Safety: every update is signed with an Ed25519 key that only your Mac has, and Farside checks the signature, size and SHA-256 before it installs anything. The update folder is private to Farside's one account. Re-sign on iPhone makes its own "Farside iPhone" certificate on your Apple ID. A free Apple ID allows only a few, shared with your other sideloaded apps; if you hit the limit, Farside asks which one to revoke.
 

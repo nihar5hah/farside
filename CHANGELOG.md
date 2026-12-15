@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.3.1
+
+- Update on iPhone works like Tally's, from anywhere: Farside picks up its update session by itself whenever it reaches your Mac, checks for a new build when it opens (at most once an hour) and shows "Farside x.y is ready" on the home screen. The Farside App screen puts Update on iPhone first; updating from the Mac is the backup.
+
 ## 1.3
 
 - Open source: anyone can install Farside for their own Aside. Each Apple team gets its own bundle ID (`farside.<team>`, or `FARSIDE_BUNDLE_ID`), Update on iPhone uses your own Supabase project, and installs from before keep their ID and pairing.

@@ -9,8 +9,9 @@ import Security
 /// The folder holds update.json: {"payload": base64 manifest JSON, "signature": base64 Ed25519 over those bytes}, signed
 /// on the Mac by node Mac/release.mjs, and the IPA it names. Nothing from the network counts until that signature checks
 /// out with `publicKey`.
-/// The phone never has a password: the paired Mac hands it a session once (the bridge's cloudSession action). The phone
-/// keeps it in its Keychain and refreshes the access token itself, so updates work away from the Mac.
+/// The phone never has a password: the paired Mac hands it a session (the bridge's cloudSession action) the first time it
+/// answers, without a tap. The phone keeps it in its Keychain and refreshes the access token itself, so updates work
+/// anywhere, like Tally's.
 @MainActor @Observable final class AppUpdate {
     static let shared = AppUpdate()
 
@@ -43,8 +44,21 @@ import Security
         available = nil
     }
 
-    /// Asks the paired Mac for a session, only while this phone has none.
-    func connect(api: API) async {
+    /// When the last automatic check ran: like Tally, at most one an hour.
+    private var checkedAt = Date.distantPast
+
+    /// What Farside does by itself, so updating never needs a trip to the Mac: whenever the Mac answers, it picks up the
+    /// update session if it has none; then, at most once an hour (or now with `force`), it checks for a newer build.
+    func refresh(api: API?, force: Bool = false) async {
+        if !hasSession, let api { await connect(api: api, quiet: true) }
+        guard hasSession, force || checkedAt < .now - 3600 else { return }
+        checkedAt = .now
+        await check()
+    }
+
+    /// Asks the paired Mac for a session, only while this phone has none. `quiet`: a background try that keeps any
+    /// failure to itself (the Mac may be away, or not set up for updates).
+    func connect(api: API, quiet: Bool = false) async {
         guard !hasSession, !checking else { return }
         checking = true // the button shows Checking… and can't be tapped again while the Mac answers
         defer { checking = false }
@@ -56,7 +70,7 @@ import Security
             try SessionStore.save(s)
             hasSession = true
             error = nil
-        } catch { self.error = error.localizedDescription }
+        } catch { if !quiet { self.error = error.localizedDescription } }
     }
 
     /// Fetches update.json and sets `available` to the newer build it offers, or `error` to a plain message.

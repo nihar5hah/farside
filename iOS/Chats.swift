@@ -67,6 +67,7 @@ struct Chats: View {
         }
         .task {
             await store.loadInitialDataIfNeeded()
+            await AppUpdate.shared.refresh(api: store.api)
         }
         .task(id: listPollingKey) {
             guard scenePhase == .active, store.shouldPollSessionsList else { return }
@@ -75,6 +76,7 @@ struct Chats: View {
         .onChange(of: scenePhase) { _, newPhase in
             if newPhase == .active {
                 Task {
+                    await AppUpdate.shared.refresh(api: store.api) // at most once an hour, like Tally
                     await store.refreshSessions(userInitiated: false)
                     if let activeChatID = store.activeDetailChatID {
                         await store.loadHistory(for: activeChatID, userInitiated: false)
@@ -603,6 +605,8 @@ private final class ChatsStore {
             sessions = fetched.sorted { $0.updatedAt > $1.updatedAt }
             saveSoon()
             Alerts.update(sessions: sessions, before: before, unread: unreadCount)
+            // The Mac answered: hand this phone its update session now, so Update on iPhone works anywhere later.
+            if !AppUpdate.shared.hasSession { Task { await AppUpdate.shared.refresh(api: api) } }
             hasLoadedSessions = true
             sessionsError = nil
             backgroundSyncIssue = nil
@@ -1229,6 +1233,21 @@ private struct SessionListView: View {
     }
 
     @ViewBuilder private var rows: some View {
+        // A published update, found by the hourly check: one tap away, from anywhere.
+        if let update = AppUpdate.shared.available, AppUpdate.shared.progress == nil {
+            Button { showApp = true } label: {
+                HStack(spacing: 8) {
+                    Image(systemName: "arrow.down.app.fill").foregroundStyle(Color.activity)
+                    Text("Farside \(update.version) is ready").font(.subheadline.weight(.semibold))
+                    Spacer(minLength: 4)
+                    Text("Update").font(.subheadline.weight(.semibold)).foregroundStyle(Color.activity)
+                }
+                .padding(.horizontal, 12).frame(minHeight: 44)
+                .background(Color.ink.opacity(0.05), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                .contentShape(Rectangle())
+            }.buttonStyle(.plain).padding(.bottom, 6)
+            .accessibilityLabel("Farside \(update.version) is ready. Update")
+        }
         if Signing.endingSoon, !hideSigning, let expires = Signing.expires {
             ErrorBanner(message: "Farside stops opening \(expires.formatted(.relative(presentation: .named))) unless your Mac renews it.",
                         actionTitle: "Details", onAction: { showApp = true }, onDismiss: { hideSigning = true })
