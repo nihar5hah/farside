@@ -1,0 +1,11 @@
+.DS_Store
+xcuserdata/
+build/
+DerivedData/
+# Built by the .command files on each Mac
+Mac/SidecarHost
+Mac/SidecarBrowse
+# Design reference canvases, not part of the app
+taste/
+# The Rust re-signer's build output
+Resign/target/

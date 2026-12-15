@@ -1,0 +1,28 @@
+[package]
+name = "farside-resign"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+# Re-signs Farside on the iPhone itself (ResignSection in iOS/PhoneResign.swift).
+# isideload (MIT) does the Apple ID login, certificates, profiles, signing and install. Pinned to d424b17 (2026-10-14):
+# anisette client info from the server; Apple answers 503 to the older fixed Android identity.
+# The static library (src/lib.rs, C header in include/) is linked into the iOS app; src/bin/ holds the Mac tools.
+[lib]
+crate-type = ["staticlib", "lib"] # lib: for the Mac tools in src/bin
+
+[dependencies]
+isideload = { git = "https://github.com/nab138/isideload", rev = "d424b17", default-features = false, features = ["install", "tokio-mt", "fs-storage"] }
+# Same versions isideload resolves to, so nothing is duplicated.
+idevice = { version = "0.1.68", default-features = false, features = ["tcp", "ring", "remote_pairing", "rsd", "tunnel_tcp_stack"] }
+apple-codesign-quick = "0.1.0"
+rootcause = "0.12"
+plist = "1.8"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+libc = "0.2"
+tokio = { version = "1.40", features = ["rt-multi-thread", "macros"] }
+rustls = { version = "0.23", default-features = false, features = ["ring"] }
+sha2 = "0.11"
+# Updates unpack the downloaded IPA. The version isideload resolves to; reading needs only deflate.
+zip = { version = "8.6.0", default-features = false, features = ["deflate-flate2-zlib-rs"] }

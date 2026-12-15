@@ -1,0 +1,8 @@
+# Farside's own Supabase project (your own; see README: Re-sign and update on the iPhone). It holds only Update on iPhone: the private
+# "updates" bucket (migrations/) and its one user, which node Mac/release.mjs --setup makes with the service key.
+project_id = "farside"
+
+[auth]
+# Nobody signs up. The hosted project has this off too (Authentication > Sign In / Providers, or the Management API's
+# disable_signup); release.mjs --setup checks it.
+enable_signup = false

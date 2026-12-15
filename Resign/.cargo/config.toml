@@ -1,0 +1,3 @@
+# Match Farside's iOS deployment target (project.yml) so ring's C/asm objects don't claim a newer iOS.
+[env]
+IPHONEOS_DEPLOYMENT_TARGET = "18.0"

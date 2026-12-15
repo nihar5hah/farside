@@ -1,0 +1,56 @@
+name: Farside
+options:
+  createIntermediateGroups: true
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    GENERATE_INFOPLIST_FILE: YES
+    MARKETING_VERSION: 1.3
+    CURRENT_PROJECT_VERSION: 1
+    CODE_SIGN_STYLE: Automatic
+    INFOPLIST_KEY_NSLocalNetworkUsageDescription: Connect your iPhone directly to your Mac to manage chats.
+targets:
+  Farside:
+    type: application
+    platform: iOS
+    deploymentTarget: "18.0"
+    sources: [iOS]
+    # Keys the generated Info.plist has no build setting for; Xcode merges this file with the INFOPLIST_KEY_* below.
+    info:
+      path: iOS/Info.plist
+      properties:
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        # Re-sign on iPhone (iOS/PhoneResign.swift): LocalDevVPN turns its VPN on and comes back through farside://.
+        CFBundleURLTypes:
+          - CFBundleURLName: local.sidecar.chat.phone
+            CFBundleURLSchemes: [farside]
+        LSApplicationQueriesSchemes: [localdevvpn]
+        # Finds the Mac on any shared Wi-Fi or the Personal Hotspot: launchd advertises it (Mac/setup.mjs).
+        NSBonjourServices: [_farside._tcp]
+    settings:
+      base:
+        # Unique per Apple team (a bundle ID belongs to one team). AutoRenew.command passes the one it saved.
+        PRODUCT_BUNDLE_IDENTIFIER: farside.$(DEVELOPMENT_TEAM:default=preview:lower)
+        INFOPLIST_KEY_CFBundleDisplayName: Farside
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        TARGETED_DEVICE_FAMILY: 1
+        INFOPLIST_KEY_NSCameraUsageDescription: Scan the one-time connection code on your Mac.
+        INFOPLIST_KEY_UILaunchScreen_Generation: YES
+        INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES
+        INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone: UIInterfaceOrientationPortrait
+        # Re-sign on iPhone (iOS/PhoneResign.swift) calls the Rust re-signer in Resign/, linked on devices only.
+        SWIFT_OBJC_BRIDGING_HEADER: Resign/include/farside_resign.h
+        "OTHER_LDFLAGS[sdk=iphoneos*]": $(inherited) $(SRCROOT)/Resign/target/aarch64-apple-ios/release/libfarside_resign.a -framework Security -framework CoreFoundation
+        ENABLE_USER_SCRIPT_SANDBOXING: NO # the Rust build writes Resign/target
+    preBuildScripts:
+      - name: Build Rust re-signer
+        basedOnDependencyAnalysis: false
+        # Devices only (simulator builds leave Re-sign on iPhone out). A clean environment, so Xcode's iOS SDK settings
+        # don't leak into the Mac-side build scripts; cargo finds the iOS SDK itself. Run from Resign/ so cargo reads
+        # Resign/.cargo/config.toml (the iOS deployment target).
+        script: |
+          [ "$PLATFORM_NAME" = iphoneos ] || exit 0
+          [ -x "$HOME/.cargo/bin/cargo" ] || { echo "error: Re-sign on iPhone needs Rust: install rustup, then run rustup target add aarch64-apple-ios"; exit 1; }
+          cd "$SRCROOT/Resign" || exit 1
+          exec env -i HOME="$HOME" PATH=/usr/bin:/bin:/usr/sbin:/sbin "$HOME/.cargo/bin/cargo" build --release --locked --lib --target aarch64-apple-ios

@@ -1,0 +1,385 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 77;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		272D571332C4507D7216CC7E /* Extras.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1AC0E4401FEDF4D1E7F50F84 /* Extras.swift */; };
+		36A47FB3C8BD7FB581D90138 /* Farside.swift in Sources */ = {isa = PBXBuildFile; fileRef = 84CB3EB5D865167E32E44868 /* Farside.swift */; };
+		3BEC3A29853BB4FA45080CFC /* AppUpdates.swift in Sources */ = {isa = PBXBuildFile; fileRef = 119D0922710E72E42CEA1723 /* AppUpdates.swift */; };
+		3E5A08799C57A6CC2993027E /* SessionPhotos.swift in Sources */ = {isa = PBXBuildFile; fileRef = CA5CDFDDBCD02848064272D5 /* SessionPhotos.swift */; };
+		64B1841E78AF6A9480E731DE /* PhoneResign.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1A65480E569ED1071532475C /* PhoneResign.swift */; };
+		960D2DAD396829A271F10FD6 /* MacTabs.swift in Sources */ = {isa = PBXBuildFile; fileRef = 68DC9B793AE5444718D81094 /* MacTabs.swift */; };
+		BD05ECF3611559904B770880 /* Chats.swift in Sources */ = {isa = PBXBuildFile; fileRef = BCD4CD823853AD4685D794B4 /* Chats.swift */; };
+		CBAF2A47349EAE96564B3CFE /* API.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7AFFC3A438B8559FC962F631 /* API.swift */; };
+		D9053640383BF354833EDFD7 /* AppUpdate.swift in Sources */ = {isa = PBXBuildFile; fileRef = D5A7A6BFB91833220B1EB782 /* AppUpdate.swift */; };
+		E91ED79A27F59CD8B757CF29 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 6B6459B2EB162D20B403F714 /* Assets.xcassets */; };
+		EABFD809D91BD04DB8341456 /* Markdown.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5620B5EA0A44251338FA69D /* Markdown.swift */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXFileReference section */
+		119D0922710E72E42CEA1723 /* AppUpdates.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppUpdates.swift; sourceTree = "<group>"; };
+		1A65480E569ED1071532475C /* PhoneResign.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhoneResign.swift; sourceTree = "<group>"; };
+		1AC0E4401FEDF4D1E7F50F84 /* Extras.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Extras.swift; sourceTree = "<group>"; };
+		2D0E2DA878ADD770419674E7 /* Farside.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = Farside.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		68DC9B793AE5444718D81094 /* MacTabs.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacTabs.swift; sourceTree = "<group>"; };
+		6B6459B2EB162D20B403F714 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		7AFFC3A438B8559FC962F631 /* API.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = API.swift; sourceTree = "<group>"; };
+		84CB3EB5D865167E32E44868 /* Farside.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Farside.swift; sourceTree = "<group>"; };
+		BCD4CD823853AD4685D794B4 /* Chats.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Chats.swift; sourceTree = "<group>"; };
+		CA5CDFDDBCD02848064272D5 /* SessionPhotos.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SessionPhotos.swift; sourceTree = "<group>"; };
+		D5A7A6BFB91833220B1EB782 /* AppUpdate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppUpdate.swift; sourceTree = "<group>"; };
+		E5620B5EA0A44251338FA69D /* Markdown.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Markdown.swift; sourceTree = "<group>"; };
+		F9873332CC358F7C3A6E0292 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
+/* End PBXFileReference section */
+
+/* Begin PBXGroup section */
+		3A172E4F1768FB079DAD2267 /* iOS */ = {
+			isa = PBXGroup;
+			children = (
+				7AFFC3A438B8559FC962F631 /* API.swift */,
+				D5A7A6BFB91833220B1EB782 /* AppUpdate.swift */,
+				119D0922710E72E42CEA1723 /* AppUpdates.swift */,
+				6B6459B2EB162D20B403F714 /* Assets.xcassets */,
+				BCD4CD823853AD4685D794B4 /* Chats.swift */,
+				1AC0E4401FEDF4D1E7F50F84 /* Extras.swift */,
+				84CB3EB5D865167E32E44868 /* Farside.swift */,
+				F9873332CC358F7C3A6E0292 /* Info.plist */,
+				68DC9B793AE5444718D81094 /* MacTabs.swift */,
+				E5620B5EA0A44251338FA69D /* Markdown.swift */,
+				1A65480E569ED1071532475C /* PhoneResign.swift */,
+				CA5CDFDDBCD02848064272D5 /* SessionPhotos.swift */,
+			);
+			path = iOS;
+			sourceTree = "<group>";
+		};
+		70AEA36D83C7495CA9E0B111 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				2D0E2DA878ADD770419674E7 /* Farside.app */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+		B9BE34065B53CD1DC4032A5F = {
+			isa = PBXGroup;
+			children = (
+				3A172E4F1768FB079DAD2267 /* iOS */,
+				70AEA36D83C7495CA9E0B111 /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		C833B96F14F3DEA4907B85A4 /* Farside */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 8767580B58B4EA9F92C22158 /* Build configuration list for PBXNativeTarget "Farside" */;
+			buildPhases = (
+				A65B2A983A85BFEFAC942262 /* Build Rust re-signer */,
+				02AA18DBDE2F8F4996F4093C /* Sources */,
+				7AEA81A9E71B64BF5889A74B /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = Farside;
+			packageProductDependencies = (
+			);
+			productName = Farside;
+			productReference = 2D0E2DA878ADD770419674E7 /* Farside.app */;
+			productType = "com.apple.product-type.application";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		EBBD8E763B94B719DC4B8FF9 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = YES;
+				LastUpgradeCheck = 1430;
+				TargetAttributes = {
+					C833B96F14F3DEA4907B85A4 = {
+						ProvisioningStyle = Automatic;
+					};
+				};
+			};
+			buildConfigurationList = C9234A8322CAFE1491EC751D /* Build configuration list for PBXProject "Farside" */;
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				Base,
+				en,
+			);
+			mainGroup = B9BE34065B53CD1DC4032A5F;
+			minimizedProjectReferenceProxies = 1;
+			preferredProjectObjectVersion = 77;
+			productRefGroup = 70AEA36D83C7495CA9E0B111 /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				C833B96F14F3DEA4907B85A4 /* Farside */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		7AEA81A9E71B64BF5889A74B /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				E91ED79A27F59CD8B757CF29 /* Assets.xcassets in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXShellScriptBuildPhase section */
+		A65B2A983A85BFEFAC942262 /* Build Rust re-signer */ = {
+			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = 1;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputFileListPaths = (
+			);
+			inputPaths = (
+			);
+			name = "Build Rust re-signer";
+			outputFileListPaths = (
+			);
+			outputPaths = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "[ \"$PLATFORM_NAME\" = iphoneos ] || exit 0\n[ -x \"$HOME/.cargo/bin/cargo\" ] || { echo \"error: Re-sign on iPhone needs Rust: install rustup, then run rustup target add aarch64-apple-ios\"; exit 1; }\ncd \"$SRCROOT/Resign\" || exit 1\nexec env -i HOME=\"$HOME\" PATH=/usr/bin:/bin:/usr/sbin:/sbin \"$HOME/.cargo/bin/cargo\" build --release --locked --lib --target aarch64-apple-ios\n";
+		};
+/* End PBXShellScriptBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		02AA18DBDE2F8F4996F4093C /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				CBAF2A47349EAE96564B3CFE /* API.swift in Sources */,
+				D9053640383BF354833EDFD7 /* AppUpdate.swift in Sources */,
+				3BEC3A29853BB4FA45080CFC /* AppUpdates.swift in Sources */,
+				BD05ECF3611559904B770880 /* Chats.swift in Sources */,
+				272D571332C4507D7216CC7E /* Extras.swift in Sources */,
+				36A47FB3C8BD7FB581D90138 /* Farside.swift in Sources */,
+				960D2DAD396829A271F10FD6 /* MacTabs.swift in Sources */,
+				EABFD809D91BD04DB8341456 /* Markdown.swift in Sources */,
+				64B1841E78AF6A9480E731DE /* PhoneResign.swift in Sources */,
+				3E5A08799C57A6CC2993027E /* SessionPhotos.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin XCBuildConfiguration section */
+		107BB863C246DD75DED676E2 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				CODE_SIGN_STYLE = Automatic;
+				COPY_PHASE_STRIP = NO;
+				CURRENT_PROJECT_VERSION = 1;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_TESTABILITY = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_DYNAMIC_NO_PIC = NO;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				GCC_PREPROCESSOR_DEFINITIONS = (
+					"$(inherited)",
+					"DEBUG=1",
+				);
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "Connect your iPhone directly to your Mac to manage chats.";
+				MARKETING_VERSION = 1.3;
+				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
+				MTL_FAST_MATH = YES;
+				ONLY_ACTIVE_ARCH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_VERSION = 5.0;
+			};
+			name = Debug;
+		};
+		8B1408CD18862AD6DA52917B /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				CODE_SIGN_STYLE = Automatic;
+				COPY_PHASE_STRIP = NO;
+				CURRENT_PROJECT_VERSION = 1;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				ENABLE_NS_ASSERTIONS = NO;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "Connect your iPhone directly to your Mac to manage chats.";
+				MARKETING_VERSION = 1.3;
+				MTL_ENABLE_DEBUG_INFO = NO;
+				MTL_FAST_MATH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
+				SWIFT_VERSION = 5.0;
+			};
+			name = Release;
+		};
+		907DE0A9E35D7E91BE96E2A3 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_IDENTITY = "iPhone Developer";
+				ENABLE_USER_SCRIPT_SANDBOXING = NO;
+				INFOPLIST_FILE = iOS/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = Farside;
+				INFOPLIST_KEY_NSCameraUsageDescription = "Scan the one-time connection code on your Mac.";
+				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
+				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = UIInterfaceOrientationPortrait;
+				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				"OTHER_LDFLAGS[sdk=iphoneos*]" = "$(inherited) $(SRCROOT)/Resign/target/aarch64-apple-ios/release/libfarside_resign.a -framework Security -framework CoreFoundation";
+				PRODUCT_BUNDLE_IDENTIFIER = "farside.$(DEVELOPMENT_TEAM:default=preview:lower)";
+				SDKROOT = iphoneos;
+				SWIFT_OBJC_BRIDGING_HEADER = Resign/include/farside_resign.h;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Debug;
+		};
+		A3ACE2888201611D090E159E /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_IDENTITY = "iPhone Developer";
+				ENABLE_USER_SCRIPT_SANDBOXING = NO;
+				INFOPLIST_FILE = iOS/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = Farside;
+				INFOPLIST_KEY_NSCameraUsageDescription = "Scan the one-time connection code on your Mac.";
+				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
+				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = UIInterfaceOrientationPortrait;
+				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				"OTHER_LDFLAGS[sdk=iphoneos*]" = "$(inherited) $(SRCROOT)/Resign/target/aarch64-apple-ios/release/libfarside_resign.a -framework Security -framework CoreFoundation";
+				PRODUCT_BUNDLE_IDENTIFIER = "farside.$(DEVELOPMENT_TEAM:default=preview:lower)";
+				SDKROOT = iphoneos;
+				SWIFT_OBJC_BRIDGING_HEADER = Resign/include/farside_resign.h;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Release;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		8767580B58B4EA9F92C22158 /* Build configuration list for PBXNativeTarget "Farside" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				907DE0A9E35D7E91BE96E2A3 /* Debug */,
+				A3ACE2888201611D090E159E /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		C9234A8322CAFE1491EC751D /* Build configuration list for PBXProject "Farside" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				107BB863C246DD75DED676E2 /* Debug */,
+				8B1408CD18862AD6DA52917B /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+/* End XCConfigurationList section */
+	};
+	rootObject = EBBD8E763B94B719DC4B8FF9 /* Project object */;
+}
