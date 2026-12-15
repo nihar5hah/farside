@@ -295,7 +295,7 @@ Farside/
 | Farside does not open | The signing ended. Unlock the phone near the Mac and run `node Mac/refresh.mjs run --force`. |
 | Auto-renew says it can't see the iPhone | Unlock the phone, keep it on the Mac's Wi-Fi, and check **Connect via network** in Xcode. |
 | Auto-renew build failed | Read `~/Library/Logs/FarsideRefresh.log`. It names the step that failed. Fix the code, commit, and tap Update Now. |
-| "Not enough free disk space" | Each build needs about 15 GB free. Free some space; the agent tries again in an hour. |
+| "Not enough free disk space" | Each build needs at least 8 GB free. Free some space; the agent tries again in an hour. |
 | Xcode says the app limit is reached | A free Apple ID can have 3 of your own apps on a phone. Remove one, then run auto-renew again. |
 | "Unexpected response. Check that both Farside versions match." | Run `Update.command`, or let auto-renew update both. |
 

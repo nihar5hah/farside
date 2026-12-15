@@ -70,7 +70,7 @@ const loaded = () => spawnSync('/bin/launchctl', ['print', `gui/${process.getuid
 const git = (repo, ...args) => execFileSync('/usr/bin/git', ['-C', repo, ...args], { encoding: 'utf8', timeout: 5000 }).trim();
 
 // A build needs room for DerivedData and the archive; a full disk fails it halfway and can corrupt signing.json.
-export function lowDisk(path = tmpdir(), needGB = 15) {
+export function lowDisk(path = tmpdir(), needGB = 8) {
   const { bavail, bsize } = statfsSync(path), free = Math.floor(bavail * bsize / 1e9);
   return free < needGB ? `Not enough free disk space: ${free} GB free, needs ${needGB} GB` : null;
 }
