@@ -1,5 +1,21 @@
 # Changelog
 
+## 1.3.2
+
+- Live view: while a session runs, the conversation shows the web page Aside has open, with a new picture after each step. Tap it to zoom, switch between the session's tabs or open the page on the phone.
+- More Liquid Glass on iOS 26 and newer: the filters, Up next, Plan, queue, question, Stop and notices are glass, and messages scroll beneath the composer. Rows and messages stay flat, so scrolling stays light. The header art no longer looks foggy at the top.
+- Opening a session again goes to the newest message. It could stop short and show Latest.
+- Setup is clearer: AutoRenew.command waits for the first build and shows what failed, says when Xcode isn't selected or the disk is full, and lists the iPhones when several are connected. Install.command names the Wi-Fi address and checks for Aside first. Rust and XcodeGen are optional.
+- Security:
+  - With only Tailscale chosen, the helper answers on Tailscale alone. New certificates carry no addresses.
+  - `Unpair.command` signs out a lost phone.
+  - A silent connection can't keep the closing helper alive, and one device can't take every connection.
+  - A session forked from a private one never shows the private text.
+  - The app switcher hides full-screen views and sheets too, not only the session list and conversation.
+  - Copy Details stays on the phone, and previewed files are readable only while it is unlocked.
+- Farside App shows Update on iPhone only when you set up an update channel.
+- The README says exactly what the helper answers on, what a paired phone can do and which servers Re-sign on iPhone contacts.
+
 ## 1.3.1
 
 - Update on iPhone works like Tally's, from anywhere: Farside picks up its update session by itself whenever it reaches your Mac, checks for a new build when it opens (at most once an hour) and shows "Farside x.y is ready" on the home screen. The Farside App screen puts Update on iPhone first; updating from the Mac is the backup.

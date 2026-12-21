@@ -54,6 +54,14 @@ struct TaskLinks: Hashable, Codable, Sendable {
     let sources: [Source]
     let tabs: [Tab]
 }
+// The web pages a running session has open, and a picture of the one shown. No picture: nothing new since `step`.
+struct LiveTabsReply: Codable, Sendable {
+    struct Tab: Identifiable, Hashable, Codable, Sendable { let id, title, url: String; var shortened: Bool? }
+    let tabs: [Tab]
+    let step: String
+    var shown: String?
+    var image: Data?
+}
 struct Routine: Identifiable, Hashable, Codable, Sendable {
     struct LastRun: Hashable, Codable, Sendable {
         let id: String
@@ -300,6 +308,8 @@ struct API: Codable, Sendable {
         return bytes
     }
     func links(_ id: String) async throws -> TaskLinks { try await send("links", id: id) }
+    /// Waits on the Mac, up to 12 s, for the agent's current step to end. `after` is the last reply's step.
+    func tabView(_ id: String, tab: String?, after: String?) async throws -> LiveTabsReply { try await send("tabView", id: id, prompt: after, path: tab) }
     func routines() async throws -> [Routine] { try await send("routines") }
     func archived() async throws -> [Chat] { try await send("archived") }
     func stepDetail(_ id: String, callId: String) async throws -> StepDetail { try await send("stepDetail", id: id, path: callId) }
@@ -397,7 +407,7 @@ struct API: Codable, Sendable {
         let session = Self.session(pin: pin, pairing: pairing)
         defer { if pairing { session.finishTasksAndInvalidate() } }
         let write = !["sessions", "models", "history", "pair", "savesChats", "tabs", "skills", "appStatus",
-                      "outputs", "file", "image", "links", "routines", "memory", "archived", "search", "stepDetail"].contains(action)
+                      "outputs", "file", "image", "links", "tabView", "routines", "memory", "archived", "search", "stepDetail"].contains(action)
         // Only race read-only probes. A pairing code or chat command is submitted once.
         // Returns nil when no address answered, so nothing was sent and another set of addresses may be tried.
         func attempt(_ candidates: [String]) async throws -> T? {
@@ -633,6 +643,14 @@ private actor Samples {
                     .init(url: "http://example.org/nishiki", title: "Nishiki Market Hours", agent: false)
                 ]
             ))
+        case "tabView":
+            let step = min(Int(Date.now.timeIntervalSince(Self.started) / 3), Self.stepTemplates.count)
+            let tabs = [LiveTabsReply.Tab(id: "t1", title: "Express Departures", url: "https://example.org/trains"),
+                        LiveTabsReply.Tab(id: "t2", title: "Kyoto City Guide", url: "https://example.org/kyoto-guide"),
+                        LiveTabsReply.Tab(id: "t3", title: "Nishiki Market Hours", url: "https://example.org/nishiki", shortened: true)]
+            let tab = tabs.first { $0.id == path } ?? tabs[step / 3 % 3]
+            data = try JSONEncoder().encode(LiveTabsReply(tabs: tabs, step: "\(step)", shown: tab.id,
+                                                    image: prompt == "\(step)" ? nil : SamplePage.draw(tab.title, rows: 3 + step)))
         case "memory": data = try JSONEncoder().encode([
             MemoryHit(path: "travel/japan.md", title: "Japan trip", snippet: "Prefers early trains and quiet temples. Staying near Higashiyama.")])
         case "routines":
@@ -661,7 +679,7 @@ private actor Samples {
                         nextRunAt: nil, lastRun: nil, runs: 1)
             ])
         case "open": throw ConnectionError("Sample mode cannot open pages on your Mac.")
-        case "appStatus": data = Data(#"{"autoRenew":true,"expires":"2026-12-21T20:52:12Z","renewsAt":"2026-12-19T20:52:12Z","installed":{"commit":"5315b2f","subject":"Farside 1.0"},"latest":{"commit":"a1b2c3d","subject":"Jump to latest"},"behind":1,"running":false,"result":"ok"}"#.utf8)
+        case "appStatus": data = Data(#"{"autoRenew":true,"expires":"\#(Date.now.addingTimeInterval(500_000).ISO8601Format())","renewsAt":"\#(Date.now.addingTimeInterval(327_200).ISO8601Format())","installed":{"commit":"5315b2f","subject":"Farside 1.0"},"latest":{"commit":"a1b2c3d","subject":"Jump to latest"},"behind":1,"running":false,"result":"ok"}"#.utf8)
         case "updateApp": throw ConnectionError("Sample mode cannot update the app.")
         case "archived": data = try JSONEncoder().encode([Chat(id: "arch", title: "Old packing list", status: "archived",
                                 updatedAt: Date.now.addingTimeInterval(-900_000).ISO8601Format(),

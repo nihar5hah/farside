@@ -433,7 +433,7 @@ struct ResignSection: View {
                 if let d = resign.details {
                     Button("Copy Details") {
                         let info = Bundle.main.infoDictionary
-                        UIPasteboard.general.string = "Farside \(info?["CFBundleShortVersionString"] as? String ?? "–") (\(info?["CFBundleVersion"] as? String ?? "–"))\n\(resign.lastError ?? "")\n\n\(d)"
+                        UIPasteboard.copyLocally("Farside \(info?["CFBundleShortVersionString"] as? String ?? "–") (\(info?["CFBundleVersion"] as? String ?? "–"))\n\(resign.lastError ?? "")\n\n\(d)")
                     }
                 }
                 Button("OK", role: .cancel) {}

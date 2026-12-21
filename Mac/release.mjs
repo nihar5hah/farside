@@ -162,9 +162,6 @@ function build(version, ipa) {
     run('/bin/zsh', ['-o', 'pipefail', '-c', 'git -C "$0" archive HEAD | tar -x', repo], { env: { PATH: '/usr/bin:/bin' } });
     // Share the repo's Rust build cache, so only the re-signer itself rebuilds (not about 1 minute of crates).
     if (existsSync(join(repo, 'Resign/target')) && existsSync(join(tree, 'Resign'))) symlinkSync(join(repo, 'Resign/target'), join(tree, 'Resign/target'), 'dir');
-    const xcodegen = [...(process.env.PATH ?? '').split(':'), '/opt/homebrew/bin', '/usr/local/bin']
-      .map(d => join(d, 'xcodegen')).find(f => f.startsWith('/') && existsSync(f));
-    if (xcodegen) run(xcodegen, ['generate', '--quiet']);
     const stamp = new Date().toISOString().replace(/\D/g, '').slice(0, 12); // UTC YYYYMMDDHHMM: newer is larger
     run('/usr/bin/xcodebuild', ['-project', 'Farside.xcodeproj', '-scheme', 'Farside', '-configuration', 'Release',
       '-destination', 'generic/platform=iOS', '-derivedDataPath', join(tree, 'dd'), 'CODE_SIGNING_ALLOWED=NO',

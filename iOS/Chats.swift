@@ -1096,6 +1096,7 @@ private struct SessionListView: View {
         .onScrollGeometryChange(for: Bool.self) { geometry in
             geometry.contentOffset.y + geometry.contentInsets.top > artHeight - 120
         } action: { _, past in pastArt = past }
+        .clearTopEdge(!pastArt)
         .toolbarBackgroundVisibility(pastArt ? .automatic : .hidden, for: .navigationBar)
         .toolbarColorScheme(pastArt ? nil : .dark, for: .navigationBar)
         .navigationTitle(pastArt ? "Sessions" : "")
@@ -1188,10 +1189,7 @@ private struct SessionListView: View {
             }
         }
         .padding(.horizontal, 14).frame(minHeight: 44)
-        .background {
-            if #available(iOS 26, *) { Capsule().fill(.clear).glassEffect(.regular.interactive(), in: Capsule()) }
-            else { Capsule().fill(Color.ink.opacity(0.06)) }
-        }
+        .glass(Capsule(), interactive: true, fill: .ink.opacity(0.06))
         .contentShape(Capsule()).onTapGesture { searchFocused = true }
     }
 
@@ -1204,7 +1202,7 @@ private struct SessionListView: View {
                         Text(name).font(.subheadline.weight(.medium))
                             .foregroundStyle(filter == name ? Color.white : Color.ink)
                             .padding(.horizontal, 14).frame(minHeight: 34)
-                            .background(filter == name ? Color.signal : Color.ink.opacity(0.06), in: Capsule())
+                            .glass(Capsule(), tint: filter == name ? .signal : nil, interactive: true, fill: filter == name ? .signal : .ink.opacity(0.06))
                             .frame(minHeight: 44).contentShape(Rectangle()) // 44pt tap target around a 34pt chip
                     }.buttonStyle(.plain).accessibilityAddTraits(filter == name ? .isSelected : [])
                 }
@@ -1225,10 +1223,10 @@ private struct SessionListView: View {
                         if let project { Text(project).lineLimit(1) }
                     }.font(.subheadline.weight(.medium)).foregroundStyle(Color.ink)
                         .padding(.horizontal, 12).frame(minWidth: 44, minHeight: 34)
-                        .background(Color.ink.opacity(project == nil ? 0.06 : 0.14), in: Capsule())
+                        .glass(Capsule(), tint: project == nil ? nil : .activity.opacity(0.18), interactive: true, fill: .ink.opacity(project == nil ? 0.06 : 0.14))
                         .frame(minHeight: 44).contentShape(Rectangle())
                 }.accessibilityLabel("Project and order").accessibilityValue([project ?? "All projects", order].joined(separator: ", "))
-            }.padding(.vertical, 2).padding(.horizontal, 18)
+            }.glassGroup().padding(.vertical, 2).padding(.horizontal, 18)
         }.padding(.horizontal, -18) // scroll edge to edge, aligned with the list
     }
 
@@ -1243,7 +1241,7 @@ private struct SessionListView: View {
                     Text("Update").font(.subheadline.weight(.semibold)).foregroundStyle(Color.activity)
                 }
                 .padding(.horizontal, 12).frame(minHeight: 44)
-                .background(Color.ink.opacity(0.05), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                .glass(RoundedRectangle(cornerRadius: 22, style: .continuous), interactive: true)
                 .contentShape(Rectangle())
             }.buttonStyle(.plain).padding(.bottom, 6)
             .accessibilityLabel("Farside \(update.version) is ready. Update")
@@ -1275,17 +1273,20 @@ private struct SessionListView: View {
         if let routine = nextRoutine, term.isEmpty, filter == "All", project == nil,
            routine.nextRunAt.flatMap(DateHelper.date).map({ $0 > .now }) ?? false {
             Button { showRoutines = true } label: {
-                HStack(spacing: 8) {
-                    Image(systemName: "clock.arrow.circlepath").foregroundStyle(Color.activity)
-                    Text("Up next").font(.subheadline.weight(.semibold))
-                    Text(routine.name).font(.subheadline).lineLimit(1)
-                    Spacer(minLength: 4)
+                // Stacked at accessibility sizes, like the session rows, so the name stays readable.
+                let layout = size.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 2)) : AnyLayout(HStackLayout(spacing: 8))
+                layout {
+                    Label { Text("Up next").font(.subheadline.weight(.semibold)) }
+                        icon: { Image(systemName: "clock.arrow.circlepath").foregroundStyle(Color.activity) }
+                    Text(routine.name).font(.subheadline).lineLimit(size.isAccessibilitySize ? 2 : 1)
+                    if !size.isAccessibilitySize { Spacer(minLength: 4) }
                     if let at = routine.nextRunAt.flatMap(DateHelper.date) {
                         Text(at, format: .relative(presentation: .named)).font(.caption).foregroundStyle(.secondary)
                     }
                 }
-                .padding(.horizontal, 12).frame(minHeight: 44)
-                .background(Color.ink.opacity(0.05), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 14).padding(.vertical, size.isAccessibilitySize ? 10 : 0).frame(minHeight: 44)
+                .glass(RoundedRectangle(cornerRadius: 22, style: .continuous), interactive: true)
                 .contentShape(Rectangle())
             }.buttonStyle(.plain).padding(.bottom, 6)
             .accessibilityLabel("Up next: \(routine.name)")
@@ -1556,7 +1557,7 @@ private struct NewChatView: View {
         .onScrollGeometryChange(for: Bool.self) { $0.contentOffset.y + $0.contentInsets.top > 90 } action: { _, past in pastArt = past }
         .onScrollGeometryChange(for: CGFloat.self) { max(0, -($0.contentOffset.y + $0.contentInsets.top)) } action: { _, value in pull = value }
         .background(Color.paper.ignoresSafeArea())
-        .safeAreaInset(edge: .bottom) {
+        .floatingBar {
             if let index = store.draftIndex(for: draftID), !store.drafts[index].isSending {
                 // Discard removes the draft while this view is still being torn down: fall back to a captured copy,
                 // never to an index that may no longer exist.
@@ -1564,9 +1565,10 @@ private struct NewChatView: View {
                 TaskComposer(store: store, draft: Binding(
                     get: { store.drafts.first(where: { $0.id == draftID }) ?? current },
                     set: { if let i = store.draftIndex(for: draftID) { store.drafts[i] = $0 } }
-                )).padding(.horizontal, 14).padding(.bottom, 8).background { ComposerGlow() }
+                )).padding(.horizontal, 14).padding(.bottom, 8)
             }
         }
+        .clearTopEdge(draft?.isSending == false && !pastArt)
         .toolbarBackgroundVisibility(draft?.isSending == false && !pastArt ? .hidden : .automatic, for: .navigationBar)
         .toolbarColorScheme(draft?.isSending == false && !pastArt ? .dark : nil, for: .navigationBar)
         .navigationTitle("New session").navigationBarTitleDisplayMode(.inline)
@@ -1779,15 +1781,26 @@ private extension String {
     }
 }
 
-private struct ComposerGlow: View {
+// "Read-only" where the composer would be. It has its own surface: messages scroll beneath it on iOS 26.
+private struct ReadOnlyLine: ViewModifier {
+    func body(content: Content) -> some View {
+        content.font(.footnote).foregroundStyle(.secondary).padding(.horizontal, 16).padding(.vertical, 10)
+            .glass(RoundedRectangle(cornerRadius: 20, style: .continuous), fill: .clear)
+            .frame(maxWidth: .infinity).padding(.horizontal, 14).padding(.bottom, 8)
+    }
+}
+
+// The feed fades into this under the composer, and the glass picks up its color. The art is soft already: no live blur,
+// which would redraw on every scrolled frame. Solid on iOS 18, where the cards above the composer are see-through.
+struct ComposerGlow: View {
     var body: some View {
         Color.paper.overlay {
-            Image(decorative: "Afterglow").resizable().scaledToFill()
-                .blur(radius: 24).opacity(0.22)
+            Image(decorative: "Afterglow").resizable().scaledToFill().opacity(0.22)
         }
         .clipped()
-        .mask(LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom))
-        .background(Color.paper)
+        .mask(LinearGradient(stops: [.init(color: .clear, location: 0), .init(color: .black, location: 0.6)],
+                             startPoint: .top, endPoint: .bottom))
+        .background { if #unavailable(iOS 26) { Color.paper } }
         .ignoresSafeArea(edges: .bottom)
         .allowsHitTesting(false)
     }
@@ -2010,6 +2023,9 @@ private struct ChatDetailView: View {
     @State private var removing: Bool?   // true: delete, false: archive
     @State private var removeError: String?
     @State private var openStep: Step?
+    @State private var liveTabs = LiveTabs()
+    @State private var watching = false
+    @State private var cardVisible = false
     private enum FeedEdge { case short, top, middle, bottom }
     private struct ScrollSpot: Equatable { let offset, size, top, bottom, end: CGFloat }
     // Keep the visible window steady if a poll drops its first rows at the 200/1,000 limit.
@@ -2071,6 +2087,11 @@ private struct ChatDetailView: View {
 
     private var detailPollingKey: String {
         "\(chatID)-\(scenePhase == .active)-\(isBusy)"
+    }
+
+    // Only while you can see it, or could: the card is at the end of the conversation.
+    private var watchesTabs: Bool {
+        scenePhase == .active && isBusy && status != .queued && (watching || ((followingLatest || cardVisible) && !searching))
     }
 
     var body: some View {
@@ -2167,6 +2188,10 @@ private struct ChatDetailView: View {
                         }
                     }
 
+                    if isBusy && !searching {
+                        LiveTabsCard(live: liveTabs) { watching = true }.onScrollVisibilityChange(threshold: 0.1) { cardVisible = $0 }
+                    }
+
                     if isBusy && status != .suspended {
                         HStack(spacing: 8) {
                             ProgressView().controlSize(.mini)
@@ -2193,6 +2218,7 @@ private struct ChatDetailView: View {
                 .padding(.top, 14) // The final spacer already has 14pt of stack spacing.
             }
             .scrollDismissesKeyboard(.interactively)
+            .softTopEdge(!searching)
             .background(Color.paper.ignoresSafeArea())
             .defaultScrollAnchor(.bottom, for: .initialOffset)
             // Opening the keyboard or resolving a thumbnail changes the end without adding a row.
@@ -2226,15 +2252,15 @@ private struct ChatDetailView: View {
                 if edge == .bottom || edge == .short { reading = nil }
             }
             // A status-bar tap scrolls toward the top with no scroll phase. Catch its first step: the feed leaves the
-            // end with no drag while the size and insets stay put. (When the bars arrive on open, or the keyboard
-            // opens, the insets change; our own jumps only ever go to the end.)
+            // end with no drag while the end itself stays put. (When the bars arrive on open, or the keyboard opens, the
+            // end moves, with or without the insets; our own jumps only ever go to the end.)
             .onScrollGeometryChange(for: ScrollSpot.self) { geometry in
                 ScrollSpot(offset: geometry.contentOffset.y, size: geometry.contentSize.height,
                            top: geometry.contentInsets.top, bottom: geometry.contentInsets.bottom,
                            end: endOffset(geometry))
             } action: { old, new in
-                guard !dragging, !searching, followingLatest, !live.isEmpty, old.size == new.size, old.top == new.top,
-                      old.bottom == new.bottom, old.offset >= old.end - 48, new.offset < new.end - 48 else { return }
+                guard !dragging, !searching, followingLatest, !live.isEmpty, old.end == new.end, old.size == new.size,
+                      old.top == new.top, old.bottom == new.bottom, old.offset >= old.end - 48, new.offset < new.end - 48 else { return }
                 reading = live
             }
             .overlay(alignment: .bottom) {
@@ -2244,10 +2270,9 @@ private struct ChatDetailView: View {
                             .font(.subheadline.weight(.semibold)).foregroundStyle(Color.ink)
                             .padding(.horizontal, 16).frame(minHeight: 44)
                             .contentShape(Capsule())
+                            .glass(Capsule(), interactive: true, fill: .clear)
                             .background {
-                                if #available(iOS 26, *) {
-                                    Capsule().fill(.clear).glassEffect(.regular.interactive(), in: Capsule())
-                                } else {
+                                if #unavailable(iOS 26) {
                                     Capsule().fill(.regularMaterial)
                                         .overlay(Capsule().stroke(Color.ink.opacity(0.12), lineWidth: 0.5))
                                         .shadow(color: .black.opacity(0.12), radius: 8, y: 2)
@@ -2297,17 +2322,15 @@ private struct ChatDetailView: View {
             .sensoryFeedback(.selection, trigger: jumps)
             .sensoryFeedback(.impact(weight: .light), trigger: sends)
             .sensoryFeedback(.success, trigger: isBusy) { was, now in was && !now } // the run you're watching finished
-            .safeAreaInset(edge: .bottom) {
+            .floatingBar {
                 if chat?.status == "archived" {
                     // Archived on the Mac: read it here; only Aside's app can unarchive it.
                     Label("Archived. Unarchive it in Aside on your Mac to continue.", systemImage: "archivebox")
-                        .font(.footnote).foregroundStyle(.secondary).frame(maxWidth: .infinity)
-                        .padding(14).background(Color.paper)
+                        .modifier(ReadOnlyLine())
                 } else if chat == nil && store.childSessions[chatID] != nil {
                     // A subagent works for its parent session; Aside doesn't take messages in it either.
                     Label("Subagent session. Read-only.", systemImage: "person.2")
-                        .font(.footnote).foregroundStyle(.secondary).frame(maxWidth: .infinity)
-                        .padding(14).background(Color.paper)
+                        .modifier(ReadOnlyLine())
                 } else { detailBottomBar(proxy: proxy) }
             }
         }
@@ -2366,7 +2389,10 @@ private struct ChatDetailView: View {
                     Image(systemName: "magnifyingglass")
                     TextField("Find in loaded messages", text: $query)
                     Button("Done") { query = ""; searching = false }
-                }.padding(14).background(Color.paper)
+                }
+                .padding(.horizontal, 16).frame(minHeight: 44).glass(Capsule(), fill: .ink.opacity(0.06))
+                .padding(.horizontal, 14).padding(.vertical, 6)
+                .background { if #unavailable(iOS 26) { Color.paper } }
             }
         }
         .sheet(isPresented: $showTabs) {
@@ -2407,6 +2433,7 @@ private struct ChatDetailView: View {
             guard scenePhase == .active, isBusy else { return }
             await store.pollDetailLoop(for: chatID)
         }
+        .modifier(LiveTabsWatch(live: liveTabs, open: $watching, active: watchesTabs, running: isBusy, api: store.api, chatID: chatID))
         .onChange(of: isBusy) { wasBusy, nowBusy in
             if wasBusy && !nowBusy {
                 Task {
@@ -2467,8 +2494,8 @@ private struct ChatDetailView: View {
                                  set: { store.photosByChat[chatID] = $0 })
 
             if isRoutineRun {
-                Label("Routine run. Read-only. Follow up in Aside on your Mac.", systemImage: "clock.arrow.circlepath")
-                    .font(.footnote).foregroundStyle(.secondary).frame(maxWidth: .infinity).padding(.vertical, 12)
+                Label("Routine run. Follow up in Aside on your Mac.", systemImage: "clock.arrow.circlepath")
+                    .modifier(ReadOnlyLine())
             } else {
             VStack(alignment: .leading, spacing: 5) {
                 PhotoSelection(photos: photos, picking: $pickingPhoto, loading: $loadingPhoto)
@@ -2514,7 +2541,6 @@ private struct ChatDetailView: View {
             .padding(10).modifier(ComposerSurface()).padding(.horizontal, 14).padding(.bottom, 8)
             }
         }
-        .background { ComposerGlow() }
     }
 
     private var pendingText: String {
@@ -2537,7 +2563,7 @@ private struct ChatDetailView: View {
                     else { Label(pendingText, systemImage: "macbook").font(.footnote) }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading).padding(10)
-                .background(Color.ink.opacity(0.05), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                .glass(RoundedRectangle(cornerRadius: 20, style: .continuous))
             } else if isRoutineRun {
                 Spacer(minLength: 0) // no composer to queue or steer from: only Stop
             } else {
@@ -2566,7 +2592,7 @@ private struct ChatDetailView: View {
                 }
                 .padding(.horizontal, 12)
                 .padding(.vertical, 6)
-                .background(Color.red.opacity(0.14), in: Capsule())
+                .glass(Capsule(), tint: .red.opacity(0.14), interactive: true, fill: .red.opacity(0.14))
                 .foregroundStyle(.red)
                 .frame(minHeight: 44).contentShape(Rectangle())
             }
@@ -2642,7 +2668,7 @@ private enum Alerts {
     }
 }
 
-private struct StatusSubtitle: ViewModifier {
+struct StatusSubtitle: ViewModifier {
     let text: String?
     func body(content: Content) -> some View {
         if #available(iOS 26, *), let text { content.navigationSubtitle(text) } else { content }
@@ -2926,6 +2952,17 @@ private struct NoticeRow: View {
     }
 }
 
+// Caps the height without stretching to it, as .frame(maxHeight:) does when there is room.
+private struct AtMost: Layout {
+    let height: CGFloat
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        subviews.first?.sizeThatFits(.init(width: proposal.width, height: min(proposal.height ?? height, height))) ?? .zero
+    }
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        subviews.first?.place(at: bounds.origin, proposal: .init(bounds.size))
+    }
+}
+
 // Messages waiting for the running turn, as Aside's composer lists them. Read-only: only Aside edits its queue.
 private struct QueueCard: View {
     let steering, queued: [String]
@@ -2937,11 +2974,11 @@ private struct QueueCard: View {
         }.frame(maxWidth: .infinity, alignment: .leading)
         VStack(alignment: .leading, spacing: 6) {
             // A long queue scrolls inside the card instead of pushing the conversation off screen.
-            ViewThatFits(in: .vertical) { rows; ScrollView { rows } }.frame(maxHeight: 110)
+            AtMost(height: 110) { ViewThatFits(in: .vertical) { rows; ScrollView { rows } } }
             Text("Edit or remove these in Aside on your Mac.").font(.caption2).foregroundStyle(.tertiary)
         }
-        .frame(maxWidth: .infinity, alignment: .leading).padding(10)
-        .background(Color.ink.opacity(0.05), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .frame(maxWidth: .infinity, alignment: .leading).padding(12)
+        .glass(RoundedRectangle(cornerRadius: 20, style: .continuous))
     }
 
     private func row(_ text: String, icon: String, label: String) -> some View {
@@ -3050,7 +3087,7 @@ private struct PlanCard: View {
             Text("Plan · \(done) of \(todos.count) done").font(.subheadline.weight(.medium)).foregroundStyle(Color.ink)
         }
         .padding(.horizontal, 12).padding(.vertical, 8)
-        .background(Color.ink.opacity(0.05), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .glass(RoundedRectangle(cornerRadius: 20, style: .continuous))
     }
 }
 
@@ -3092,11 +3129,7 @@ private struct ErrorBanner: View {
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 10)
-        .background(Color.red.opacity(0.10), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .stroke(Color.red.opacity(0.25), lineWidth: 0.5)
-        )
+        .glass(RoundedRectangle(cornerRadius: 20, style: .continuous), tint: .red.opacity(0.14), fill: .red.opacity(0.10))
     }
 }
 
@@ -3114,7 +3147,7 @@ private struct NoticePill: View {
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 6)
-        .background(Color.ink.opacity(0.12), in: Capsule())
+        .glass(Capsule(), fill: .ink.opacity(0.12))
         .accessibilityElement(children: .combine)
     }
 }

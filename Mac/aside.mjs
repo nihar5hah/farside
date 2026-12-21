@@ -1,7 +1,7 @@
 import { execFile } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync, writeFileSync, lstatSync, rmSync, closeSync, constants, fstatSync, openSync, readSync, realpathSync } from 'node:fs';
-import { archived, assistantEntry, history, historyImage, links, models, photoNote, readableArchived, readableChild, routines, search, sessionDetails, sessionFiles, shortenTabURL, stepDetail } from './catalog.mjs';
+import { archived, assistantEntry, history, historyImage, links, liveTabs, models, photoNote, readableArchived, readableChild, routines, search, sessionDetails, sessionFiles, settledStep, shortenTabURL, stepDetail } from './catalog.mjs';
 import { homedir } from 'node:os';
 import { basename, join } from 'node:path';
 
@@ -31,18 +31,18 @@ function unread(s) {
 
 export class Problem extends Error {}
 
-function cli(args, input = '') {
+function cli(args, input = '', timeout = 25_000) {
   return new Promise((resolve, reject) => {
     const child = execFile(executable, ['--host', 'local', ...args], {
       env: { HOME: home, PATH: '/usr/bin:/bin:/usr/sbin:/sbin', ASIDE_CLI_UPDATE_CHECK: '0', CI: '1' },
-      timeout: 25_000, maxBuffer: 12 * 1024 * 1024
+      timeout, maxBuffer: 12 * 1024 * 1024
     }, (error, stdout) => {
       let result;
       try { result = JSON.parse(stdout); } catch { /* Never return raw CLI diagnostics. */ }
       if (result?.outcome === 'timed_out' && result.session?.id) {
         resolve({ session: result.session });
       } else if (error?.code === 'ENOENT') {
-        reject(new Problem('Aside’s command-line tool is not installed on this Mac (~/.local/bin/aside).'));
+        reject(new Problem('Aside’s command-line tool is not installed on this Mac (~/.local/bin/aside). Install it from Aside > Settings > Developers.'));
       } else if (error?.code === 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER') { // checked before killed: Node kills the child for it
         reject(new Problem('Aside’s reply was too large to show on the phone. Open it on the Mac.'));
       } else if (error?.killed) {
@@ -70,7 +70,7 @@ export async function accountKey(run = cli) {
   return key;
 }
 
-// Only this fixed program runs in Aside. No tab identifiers or code come from the phone.
+// A fixed program: nothing in it comes from the phone.
 // Aside.listTabs already filters by browser mode. Use only the normal account profile.
 const listTabs = 'console.log(JSON.stringify((await listBrowserTabs()).filter(t => !t.incognito && !t.subProfileId).map(({title,url,active}) => ({title,url,active}))))';
 
@@ -94,6 +94,20 @@ function tabReferences(result) {
   }
   throw new Problem('Aside did not return the list of tabs.');
 }
+
+// Live view. Aside can't stream a tab to a script, so this takes one picture of the visible page, at its normal size and with
+// the secrets Aside filled hidden. The tab is a row of the session's own tabs, never text from the phone.
+// When a script run ends, Aside also ends the tab's emulated focus. In the middle of an agent's step that could close a menu
+// the agent has open, so tabView only takes a picture between steps, as Aside does for its own previews.
+// The script gives up by itself: a killed CLI would leave Aside attached to the tab for half an hour. It checks the address
+// again, because you may have opened a file in that tab since.
+const pictureScript = tab => `const shoot = async page => {
+  if (/^https?:/.test(page.url())) await display(await page.screenshot({timeout: 5000}));
+};
+await Promise.race([attachBrowserTab(${JSON.stringify(tab)}).then(shoot),
+  new Promise((_, give) => setTimeout(() => give(new Error('No answer')), 15000))]);`;
+const MAX_PICTURE = 6 * 1024 * 1024;
+let picturing = false; // one at a time: two at once could undo each other's hiding of secrets
 
 function browse(url) {
   return new Promise((resolve, reject) => {
@@ -178,11 +192,11 @@ function phoneHistory(rows, root, owner) {
   return rows;
 }
 
-export async function connect(run = cli, expected, base = home, openPage = browse) {
+export async function connect(run = cli, expected, base = home, openPage = browse, hold = 12_000) {
   const account = await accountKey(run);
   if (expected && account.identity !== expected) throw new Problem('The Mac account changed. Pair again.');
   const root = join(base, '.aside/u', String(account.id));
-  const invoke = (args, input) => run(['--account', 'u' + account.id, ...args], input);
+  const invoke = (args, input, timeout) => run(['--account', 'u' + account.id, ...args], input, timeout);
   async function list() {
     const { sessions } = await invoke(['session', 'list', '--json']);
     return sessions.filter(s => !s.incognito && typeof s.id === 'string' && sessionID.test(s.id));
@@ -194,9 +208,33 @@ export async function connect(run = cli, expected, base = home, openPage = brows
     if (!rows) throw new Problem('Couldn’t read this session on the Mac. Pull to retry.');
     return phoneHistory(rows, photosRoot, photoOwner(account.identity, id));
   };
+  async function picture(tab) {
+    picturing = true;
+    try {
+      const { run } = await invoke(['repl', ...tab.profile ? ['--profile=' + tab.profile] : [],
+        '--title', 'Farside', '--json', '--file', '-'], pictureScript(tab.id), 28_000);
+      const data = run.content.findLast(part => part.type === 'image').data, bytes = Buffer.from(data, 'base64');
+      if (bytes.length <= MAX_PICTURE && bytes.readUInt16BE() === 0xffd8) return data;
+    } catch { /* The tab closed, or its page doesn't answer: the next step tries again. */ } finally { picturing = false; }
+  }
+  // Answers at once when the phone has nothing yet (no `after`), else waits for the next step to end. A page can still be
+  // loading when its step ends, so a quiet session gets a new picture at the end of each wait too.
+  async function tabView(id, wanted, after, gone) {
+    for (const end = Date.now() + hold;; await new Promise(next => setTimeout(next, 500))) {
+      const tabs = liveTabs(root, id), late = after == null || Date.now() >= end;
+      // The last one in use: a subagent's, while the session waits for it.
+      const tab = tabs.find(t => t.id === wanted) ?? tabs.findLast(t => t.current) ?? tabs[0];
+      const reply = { tabs: tabs.map(({ id, title, url, shortened }) => ({ id, title, url, shortened })), shown: tab?.id };
+      const steps = tab && !picturing ? tab.sessions.map(session => settledStep(root, session)) : [];
+      const step = steps.every(Boolean) && steps.join();
+      if (gone()) return reply;
+      if (step && (late || step !== after)) return { ...reply, step, image: await picture(tab) };
+      if (late) return { ...reply, step: after ?? '' };
+    }
+  }
   // started: when the request reached the Mac. The phone gives up after 50 s, and a retry would send a message twice,
   // so a write that would start after 20 s is refused instead.
-  return async ({ action, id, path, prompt, model, limit, confirm, effort, speed, permission, photos }, started = Date.now()) => {
+  return async ({ action, id, path, prompt, model, limit, confirm, effort, speed, permission, photos }, started = Date.now(), gone = () => false) => {
     const inTime = () => {
       if (Date.now() - started > 20_000) throw new Problem('Aside is slow right now. Nothing was sent; try again.');
     };
@@ -252,19 +290,20 @@ export async function connect(run = cli, expected, base = home, openPage = brows
         }));
       } catch { throw new Problem('Turn on Memory in Aside on your Mac.'); }
     }
-    if (!['history', 'image', 'outputs', 'file', 'links', 'stepDetail', 'new', 'resume', 'stop', 'steer', 'queue', 'archive', 'delete'].includes(action))
+    if (!['history', 'image', 'outputs', 'file', 'links', 'tabView', 'stepDetail', 'new', 'resume', 'stop', 'steer', 'queue', 'archive', 'delete'].includes(action))
       throw new Problem('Unknown action.');
     if (action === 'delete' && confirm !== true) throw new Problem('Confirm before deleting this chat.');
     if (action !== 'new') {
       const valid = typeof id === 'string' && sessionID.test(id), listed = valid ? await list() : [];
       // Routine runs and subagents are read-only from the phone: open them, never act on them.
-      const reading = ['history', 'image', 'outputs', 'file', 'links', 'stepDetail'].includes(action);
+      const reading = ['history', 'image', 'outputs', 'file', 'links', 'tabView', 'stepDetail'].includes(action);
       const session = valid && (listed.find(s => s.id === id) ||
         (reading && readableChild(root, id, new Set(listed.map(s => s.id))) && { id }) ||
         // Archived sessions: read them, or delete them (confirmed), never act on them.
         ((reading || action === 'delete') && readableArchived(root, id) && { id }));
       if (!session) throw new Problem('This chat is no longer available.');
       if (action === 'links') return links(root, id);
+      if (action === 'tabView') return tabView(id, path, prompt, gone); // path: the tab, prompt: the last reply's step
       if (action === 'stepDetail') { // path carries the step's callId
         const detail = typeof path === 'string' && stepDetail(root, id, path);
         if (!detail) throw new Problem('This step is no longer available.');

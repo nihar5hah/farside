@@ -4,7 +4,7 @@
 import { DatabaseSync } from 'node:sqlite';
 import { closeSync, constants, existsSync, fstatSync, lstatSync, openSync, readdirSync, readFileSync, realpathSync } from 'node:fs';
 import { createHash } from 'node:crypto';
-import { join, relative, resolve } from 'node:path';
+import { dirname, join, relative, resolve } from 'node:path';
 import { stripVTControlCharacters } from 'node:util';
 
 const MAX_MESSAGES = 200, MAX_TEXT = 16_000, MAX_HISTORY_TEXT = 2_000_000, MAX_DEPTH = 16, MAX_ID = 256;
@@ -16,7 +16,17 @@ function open(file) {
   if (!existsSync(file)) return;
   const db = new DatabaseSync(file, { readOnly: true });
   db.exec('PRAGMA busy_timeout = 2000');
+  db.root = dirname(file);
   return db;
+}
+
+// Is the session behind this log key (parent/child ids) a private one? A fork must not carry its text to the phone.
+function isPrivate(root, key) {
+  let state;
+  try {
+    state = open(join(root, 'state.db'));
+    return !!state?.prepare('SELECT incognito FROM sessions WHERE id = ?').get(key.split('/').at(-1))?.incognito;
+  } catch { return false; /* Older schema: no private sessions. */ } finally { state?.close(); }
 }
 
 function textOf(content) {
@@ -285,7 +295,7 @@ function records(db, session, cap, depth, forLinks = false, callId = null) {
     switch (e?.kind) {
       case 'delete': return [];
       case 'fork':
-        prefix = typeof e.from === 'string' && Number.isSafeInteger(e.upTo)
+        prefix = typeof e.from === 'string' && Number.isSafeInteger(e.upTo) && !isPrivate(db.root, e.from)
           ? records(db, e.from, e.upTo, depth + 1, forLinks, callId) : [];
         break;
       case 'compaction': // Aside's daemon skips one that follows its own custom compaction message.
@@ -678,6 +688,9 @@ export function shortenTabURL(url) {
   return url.href !== original;
 }
 
+const pageTitle = (title, url) => ((typeof title === 'string' && title.replace(/[\p{Cc}\p{Cf}]/gu, ' ').trim()) || url.hostname)
+  .slice(0, 256).toWellFormed();
+
 export function links(root, id) {
   const sources = new Map(), tabs = new Map();
   function add(map, raw, title, flag, value) {
@@ -687,8 +700,7 @@ export function links(root, id) {
     let item = map.get(url.href);
     if (!item) {
       if (map.size === 200) return;
-      const clean = typeof title === 'string' ? title.replace(/[\p{Cc}\p{Cf}]/gu, ' ').trim() : '';
-      item = { url: url.href, title: (clean || url.hostname).slice(0, 256).toWellFormed() };
+      item = { url: url.href, title: pageTitle(title, url) };
       map.set(url.href, item);
     }
     item[flag] ||= value;
@@ -708,6 +720,47 @@ export function links(root, id) {
       add(tabs, tab.url, parseJSON(tab.data)?.title, 'agent', tab.ownership === 'owned');
   } catch { /* Older schemas may have no tabs. */ } finally { state?.close(); }
   return { sources: [...sources.values()], tabs: [...tabs.values()] };
+}
+
+// The web tabs a running session and its running subagents have open, for Live view. `sessions` use the tab, `current` is
+// one they are on now, a subagent's last. Never a private session's tab, nor one that any of them handed to you to sign in.
+export function liveTabs(root, id) {
+  const tabs = new Map();
+  let db;
+  try {
+    db = open(join(root, 'state.db'));
+    const rows = db?.prepare(`SELECT s.id AS session, t.target_id AS target, t.url,
+        json_extract(t.data, '$.title') AS title, json_extract(t.data, '$.handedOff') AS handedOff,
+        t.target_id IS s.active_tab_target_id AS current, json_extract(s.browser_binding, '$.profileId') AS profile
+      FROM sessions s JOIN session_tabs t ON t.session_id = s.id
+      WHERE (s.id = ?1 OR (s.parent_id = ?1 AND json_extract(s.trigger, '$.type') = 'subagent'))
+        AND s.status IN ('running', 'suspended') AND s.incognito = 0
+        AND json_extract(s.browser_binding, '$.browserMode') IS NOT 'incognito'
+      ORDER BY s.id IS NOT ?1, t.created_at, t.rowid LIMIT 40`).all(id) ?? [];
+    const handedOff = new Set(rows.filter(row => row.handedOff).map(row => row.target));
+    for (const { session, target, url: raw, title, current, profile } of rows) {
+      const url = webURL(raw), shared = tabs.get(target);
+      if (shared) {
+        shared.sessions.push(session);
+        if (current) { shared.current = current; tabs.delete(target); tabs.set(target, shared); }
+        continue;
+      }
+      if (!url || !validId(target) || handedOff.has(target)) continue;
+      const shortened = shortenTabURL(url);
+      tabs.set(target, { sessions: [session], current, profile, id: target, title: pageTitle(title, url), url: url.href,
+        ...shortened && { shortened } });
+    }
+  } catch { /* Older schema or a busy database: no live view. */ } finally { db?.close(); }
+  return [...tabs.values()];
+}
+
+// Where a session's log stands, or undefined while one of its tools runs (or when that can't be told). Tools that only wait,
+// for you or for a subagent, don't use the page.
+const WAITS = ['question', 'confirmation', 'subagent'];
+export function settledStep(root, id) {
+  const rows = history(root, id), last = rows?.at(-1);
+  if (!last || rows.some(m => m.steps?.some(s => s.kind === 'tool' && s.status === 'running' && !WAITS.includes(s.icon)))) return;
+  return last.eventID + '/' + (last.steps?.length ?? 0);
 }
 
 // Match Aside's local storage lookup. A transcript marker takes priority over an empty folder.

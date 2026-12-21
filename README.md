@@ -24,28 +24,28 @@ A free, open-source iPhone app for the <a href="https://aside.com">Aside</a> bro
 
 Farside puts Aside Browser on your iPhone. Your sessions from Aside's side panel are your conversations: read them with every prompt you sent, watch a run step by step, ask Aside something new, and steer, queue or stop a running session from your phone. Your Mac does the work; the phone is a remote control.
 
-- **No cloud.** The phone talks only to your own Mac, over your Wi-Fi, your iPhone's hotspot or a private VPN such as Tailscale.
+- **No cloud relay.** Your sessions go straight between the phone and your own Mac, over your Wi-Fi, your iPhone's hotspot or a private VPN such as Tailscale. Only the optional [Re-sign and Update on iPhone](#re-sign-and-update-on-the-iphone-no-mac-needed) contact other servers.
 - **No Aside plan and no Apple Developer membership.** A free Apple ID signs the app, and your Mac renews it every few days by itself.
-- **Read-only on Aside's data.** Farside uses the `aside` CLI and reads Aside's local files read-only. It never works around Aside's sign-in.
+- **Read-only on Aside's files.** Farside uses the `aside` CLI and reads Aside's local files read-only. It never works around Aside's sign-in.
 
 > Farside is an independent project. It is not made by, affiliated with or endorsed by Aside.
 
 ## Quick start
 
-You need an Apple silicon Mac with Aside signed in, Xcode with your Apple ID, and an iPhone on iOS 18 or newer. A free Apple ID works.
+You need an Apple silicon Mac with Aside signed in, Xcode 26 or newer, and an iPhone on iOS 18 or newer. A free Apple ID works.
 
 ```sh
-# Tools, once: Node 22 or newer and XcodeGen from Homebrew, and Rust from rustup (Homebrew's Rust won't do)
-brew install node xcodegen
-curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y
-"$HOME/.cargo/bin/rustup" target add aarch64-apple-ios
+brew install node                                           # Node 22.13 or newer
+curl -fsSL https://releases.aside.com/install.sh | bash     # Aside's command-line tool, if you don't have it yet
+~/.local/bin/aside settings save-sessions enable            # keep sessions you start from the phone
 
 git clone https://github.com/nihar5hah/farside.git
-open farside/Mac
+sudo xcode-select -s /Applications/Xcode.app                # use Xcode, not only the Command Line Tools
+open farside/Farside.xcodeproj farside/Mac
 ```
 
-1. Double-click **Install.command**. It installs the Mac helper and asks which network addresses the phone may use.
-2. Connect the iPhone by cable once, unlock it and tap **Trust**. On the iPhone, turn on **Settings → Privacy & Security → Developer Mode** (it restarts).
+1. In Xcode, add your Apple ID in **Settings → Accounts**. Then click **Farside** in the sidebar and choose your **Personal Team** under **Signing & Capabilities**. Connect the iPhone by cable, unlock it and tap **Trust**. On the iPhone, turn on **Settings → Privacy & Security → Developer Mode** (it restarts). The switch appears once the phone has been connected to a Mac with Xcode open.
+2. In the `Mac` folder, double-click **Install.command**. It installs the Mac helper and asks how your iPhone reaches the Mac: Wi-Fi, Tailscale or both. Close the pairing code it shows; you need it only at the end.
 3. Double-click **AutoRenew.command**. It builds Farside, signs it with your Apple ID, installs it on the iPhone and keeps it signed from then on.
 4. On the iPhone, trust your Apple ID in **Settings → General → VPN & Device Management**.
 5. Double-click **Pair.command**, open Farside, tap **Scan Mac code**, and you're in.
@@ -66,7 +66,7 @@ open farside/Mac
                                              └──────────────────────────────┘
 ```
 
-The helper starts only when the phone connects and stops after 12 seconds of quiet, so it costs nothing while you're away.
+The helper starts when something connects to it and stops after 12 seconds of quiet, so it costs nothing while you're away.
 
 ## Features
 
@@ -97,6 +97,7 @@ The helper starts only when the phone connects and stops after 12 seconds of qui
 - Tap a step to see its command output or file diff. Tap a subagent step to open the subagent's session read-only.
 - The top of a session says where it came from: **Branched from**, **Started by** (subagents) or **Routine run of**.
 - While a session runs, its **Plan** card shows Aside's checklist and how much is done.
+- **Live view:** while a session runs, a card shows the web page Aside has open. Tap it for full screen: zoom in, switch between the session's tabs, or open the page on the phone. It is a picture, not video: a new one comes when a step ends, and about every 12 seconds in between if no step is running. Farside takes pictures only while the card or the full-screen view is on your screen, and never during a step, so it doesn't get in Aside's way.
 - If a session waits for you on the Mac, Farside shows what it waits for: the question and its options, or the app, site or file an approval is for. Secure forms show only that a form is waiting.
 - The session menu shows the model, thinking effort, speed, permission (**Guard** or **Full access**) and how full the context window is. It can also copy the session ID, archive or delete the session.
 - Find in session, share loaded messages, and pull to refresh.
@@ -113,7 +114,7 @@ The helper starts only when the phone connects and stops after 12 seconds of qui
 
 **Farside App** (home menu → Farside App)
 - How long this install keeps opening, and when the Mac renews it next.
-- The installed version and any newer commits on the Mac. Tap **Update Now** to install them.
+- The installed version and any newer commits on the Mac. Tap **Update from Mac** to install them.
 
 ### Limits
 
@@ -133,25 +134,25 @@ Farside never works around Aside's sign-in. It uses only the `aside` CLI and rea
 
 ## Requirements
 
-- A Mac with Apple silicon and macOS 14 or newer, with Aside signed in. Farside uses Aside's command-line tool, which Aside installs at `~/.local/bin/aside` or `~/.aside/bin/aside`. Elsewhere, run `FARSIDE_ASIDE=/path/to/aside Mac/Install.command` from Terminal.
-- Save tasks on: Aside → Settings → Developer → Save tasks. Without it, Aside can delete a session after 15 minutes.
+- A Mac with Apple silicon, with Aside signed in, on a macOS version that runs Xcode 26 or newer. Farside uses Aside's command-line tool. Install it from Aside → Settings → Developers, or with [Aside's install script](https://docs.aside.com/help/developers). Farside looks for it at `~/.local/bin/aside` and `~/.aside/bin/aside`. Elsewhere, run `FARSIDE_ASIDE=/path/to/aside Mac/Install.command` from Terminal.
+- Save tasks on: Aside → Settings → Developers → **Save tasks**, or `aside settings save-sessions enable`. It is off by default. Without it, sessions you start from the phone stay off Aside's list, and Aside deletes them after 15 minutes.
 - Node.js 22.13 or newer, with `node:sqlite`, from Homebrew (`brew install node`, or `node@22`). The `.command` files look for Homebrew's Node, not nvm's.
-- Xcode with the iOS platform, and your Apple ID added in Xcode → Settings → Accounts. A free Apple ID works. AutoRenew uses the team Xcode last selected; if it can't find one, open `Farside.xcodeproj` once and choose your **Personal Team** under Signing & Capabilities, or set `FARSIDE_TEAM` to the 10-character team ID shown there.
+- Xcode 26 or newer with the iOS platform, and your Apple ID added in Xcode → Settings → Accounts. A free Apple ID works. AutoRenew uses the team Xcode last selected; if it can't find one, open `Farside.xcodeproj` once and choose your **Personal Team** under Signing & Capabilities, or set `FARSIDE_TEAM` to the 10-character team ID shown there.
 - XcodeGen (`brew install xcodegen`) if you change `project.yml`.
-- Rust from [rustup](https://rustup.rs) with the iOS target (`rustup target add aarch64-apple-ios`). Every device build compiles the on-iPhone re-signer from `Resign/`, and it looks for `~/.cargo/bin/cargo`.
+- Optional: Rust from [rustup](https://rustup.rs) with the iOS target (`rustup target add aarch64-apple-ios`), only for [Re-sign and Update on iPhone](#re-sign-and-update-on-the-iphone-no-mac-needed). The build looks for `~/.cargo/bin/cargo` and leaves those two out without it. Homebrew's Rust won't do.
 - An iPhone with iOS 18 or newer. It finds the Mac by itself on any Wi-Fi they share (Bonjour) and when the Mac uses the iPhone’s Personal Hotspot. Anywhere else, it reaches the Mac through Tailscale.
 
 ## Set up
 
 1. Open this folder in Finder, then open `Mac`.
-2. Double-click `Install.command`. Choose the network addresses the phone may use: your Wi-Fi address, your Tailscale address, or both. It installs the helper and shows a pairing code. You can close the code for now.
+2. Double-click `Install.command`. Choose how your iPhone reaches this Mac: your Wi-Fi address, your Tailscale address, or both. With a Wi-Fi address, the helper answers on every private network the Mac joins. With only Tailscale, it answers on Tailscale alone. It installs the helper and shows a pairing code. You can close the code for now.
 3. Connect the iPhone to the Mac with a cable once, unlock it, and tap **Trust**. In Xcode → Window → Devices and Simulators, turn on **Connect via network** for the phone, so later renewals work over Wi-Fi.
 4. On the iPhone, turn on **Settings → Privacy & Security → Developer Mode**. The iPhone restarts; confirm it after the restart. iOS needs this to open apps you sign yourself.
 5. Double-click `AutoRenew.command`. It builds Farside, signs it with your Apple ID, and installs it on the iPhone. It then keeps it signed (see below).
 6. On the iPhone, open Settings → General → VPN & Device Management and trust your Apple ID. This is needed once.
 7. Double-click `Pair.command`. Open Farside, tap **Scan Mac code**, and scan the code within three minutes. Allow camera and local network access. Farside also asks to send notifications: that is only for the unread count on its icon.
 
-The helper starts only when the phone connects, and it stops again after 12 seconds of no activity. The Mac must be awake: Farside can't reach a sleeping Mac, so keep a laptop plugged in and open if you use it away from home over Tailscale.
+The helper stops again after 12 seconds of no activity. The Mac must be awake: Farside can't reach a sleeping Mac, so keep a laptop plugged in and open if you use it away from home over Tailscale.
 
 The Mac files keep the project's first name, Sidecar: `~/Library/Application Support/SidecarChat/`, the login items `local.sidecar.chat.mac` and `local.sidecar.chat.refresh`, and the `SidecarHost` helper are all Farside.
 
@@ -179,11 +180,13 @@ A free Apple ID signs apps for 7 days. After that, the app stops opening. The au
 - The phone must be on the Mac's network and unlocked at least once since it restarted. If it is not, the agent tries again an hour later.
 - Each renewal asks Apple for a new 7-day profile. If Apple returns the same end date, the app still installs, and the agent tries again an hour later.
 
-**To ship a change to your phone:**
+**To get a new version of Farside:** run `git pull` in the `farside` folder. Then tap **Update from Mac** on the phone, or let the next renewal install it.
+
+**To ship your own change to your phone:**
 
 1. Commit the change in this repo.
 2. On the phone, open Farside → menu → Farside App. It shows "1 update on the Mac" with the commit message.
-3. Tap **Update Now**. The Mac builds and installs it. In a few minutes Farside closes. Open it again to use the new version.
+3. Tap **Update from Mac**. The Mac builds and installs it. In a few minutes Farside closes. Open it again to use the new version.
 
 If you do nothing, the next renewal also installs the latest commit.
 
@@ -202,24 +205,27 @@ To change the iPhone or Apple team, set `FARSIDE_DEVICE=<UDID>` or `FARSIDE_TEAM
 Optional. The iPhone renews and updates Farside itself with your free Apple ID, anywhere with internet. The Mac and the iPhone don't need to be near each other.
 
 **Set up once:**
+0. Install Rust from [rustup](https://rustup.rs), run `rustup target add aarch64-apple-ios`, then tap **Update from Mac** once, so your build includes the re-signer.
 1. Install **LocalDevVPN** from the App Store. Re-signing needs Wi-Fi.
 2. Connect the iPhone to the Mac with a cable and unlock it. Make the pairing file:
    ```sh
    cd Resign && cargo run --release --locked --bin pairfile -- <iPhone UDID> ~/Downloads/farside-pairing.plist
    ```
 3. AirDrop the file to the iPhone. In Farside, open ••• → Farside App → **Import Pairing File**. Then delete the file on the Mac; it holds a key the iPhone trusts.
-4. For Update on iPhone only: updates come from your own free [Supabase](https://supabase.com) project. Create one, apply `supabase/migrations/` to it (`supabase link --project-ref <ref>` then `supabase db push`), and sign in with `supabase login`.
-5. For Update on iPhone only: on the Mac, run `FARSIDE_SUPABASE_REF=<ref> node Mac/release.mjs --setup` once. It makes the update account and the update-signing key, both kept in the Mac Keychain, and prints the public key. Paste that key into `publicKey` in `iOS/AppUpdate.swift` and commit, so your phone trusts only your updates. Then install that build once (Update Now).
+4. For Update on iPhone only: updates come from your own free [Supabase](https://supabase.com) project. Create one, apply `supabase/migrations/` to it (`supabase link --project-ref <ref>` then `supabase db push`), turn off **Allow new users to sign up** (Authentication → Sign In / Providers), and sign in with `supabase login`.
+5. For Update on iPhone only: on the Mac, run `FARSIDE_SUPABASE_REF=<ref> node Mac/release.mjs --setup` once. It makes the update account and the update-signing key, both kept in the Mac Keychain, and prints the public key. Paste that key into `publicKey` in `iOS/AppUpdate.swift` and commit, so your phone trusts only your updates. Then install that build once (**Update from Mac**).
 
-**Re-sign on iPhone:** Farside App → **Re-sign on iPhone**. Sign in with your Apple ID (the password stays in this iPhone's Keychain only if you choose Remember) and answer the 2FA prompt. LocalDevVPN switches on, and Farside reinstalls with 7 more days. Your data stays.
+**Re-sign on iPhone:** Farside App → **Re-sign on iPhone**. Sign in with your Apple ID and answer the 2FA prompt. **Remember** is on by default and keeps the password in this iPhone's Keychain; turn it off to type it each time. LocalDevVPN switches on, and Farside reinstalls with 7 more days. Your data stays.
 
 **Update on iPhone:**
-1. On the Mac, commit the change and publish it: `node Mac/release.mjs 1.3.1 --notes "What changed"`.
+1. On the Mac, commit the change and publish it: `node Mac/release.mjs 1.3.2 --notes "What changed"`.
 2. On the iPhone: tap **Farside x.y is ready** on the home screen (or Farside App → **Check for Update**), then **Update on iPhone**. Farside downloads the signed update, checks it, then re-signs and installs it.
 
 Farside picks up its update session by itself the first time it reaches your Mac after pairing, with no tap. After that it works anywhere: it checks for a new build when it opens (at most once an hour), shows **Farside x.y is ready** on the home screen, and the iPhone refreshes its session itself.
 
-Safety: every update is signed with an Ed25519 key that only your Mac has, and Farside checks the signature, size and SHA-256 before it installs anything. The update folder is private to Farside's one account. Re-sign on iPhone makes its own "Farside iPhone" certificate on your Apple ID. A free Apple ID allows only a few, shared with your other sideloaded apps; if you hit the limit, Farside asks which one to revoke.
+What this contacts: Apple, for the sign-in and the certificate, and one of four community anisette servers (`ani.jkcoxson.com`, `ani.stikstore.app`, `ani.npeg.us`, `ani.sidestore.io`), which supply the device data Apple's sign-in needs and see your iPhone's IP address. Farside doesn't send them your password. A second Apple ID keeps this apart from your main account. Update on iPhone also contacts your Supabase project.
+
+Safety: every update is signed with an Ed25519 key that only your Mac has (once you replace the one in this repo, step 5), and Farside checks the signature, size and SHA-256 before it installs anything. The update folder is private to Farside's one account. Re-sign on iPhone makes its own "Farside iPhone" certificate on your Apple ID. A free Apple ID allows only a few, shared with your other sideloaded apps; if you hit the limit, Farside asks which one to revoke.
 
 ## Mac commands
 
@@ -232,22 +238,27 @@ Double-click these in `Mac/`. They are one script that acts on its own file name
 | `Repair.command` | Restarts the helper's network listeners, for example after the VPN reconnects. Keeps the pairing. |
 | `Update.command` | Copies new helper files. Keeps the pairing, certificate and login agent. |
 | `AutoRenew.command` | Turns on auto-renew and installs the app now. |
+| `Unpair.command` | Signs out the paired iPhone at once, for example a lost one. |
 | `Uninstall.command` | Removes the helper, its login agent and its Keychain identity. |
 
 To turn off auto-renew: `node Mac/refresh.mjs uninstall`. `Uninstall.command` also turns it off.
 
 ## Security
 
-- The helper answers on port 47518 on private networks only (`10.x`, `172.16–31.x`, `192.168.x`, the Personal Hotspot’s `172.20.10.x`, Tailscale `100.64–127.x`), and launchd advertises it as `_farside._tcp`. Public addresses are dropped before TLS starts. On a shared Wi-Fi, other devices can reach the port, but every request needs this iPhone’s 256-bit access token over TLS with the pinned certificate.
+**What a paired phone can do:** anyone with your unlocked iPhone, or its access token, can read your Aside sessions, see the pages a running session has open, and start new ones, also with **Full access**, which lets Aside act on your Mac without asking. Treat the phone like the Mac. If you lose it, run `Unpair.command`: its access ends at once. Showing a new pairing code doesn't end it; pairing another phone does.
+
+- The helper answers on port 47518 on private networks (`10.x`, `172.16–31.x`, `192.168.x`, the Personal Hotspot’s `172.20.10.x`, Tailscale `100.64–127.x`), and launchd advertises it there as `_farside._tcp`. Public addresses are dropped before TLS starts. Cafe, hotel and office Wi-Fi are private networks too: devices there can see and reach the port, and could keep it busy, but every request needs this iPhone’s 256-bit access token (or, for pairing, the code on your screen) over TLS with the pinned certificate. To stay off shared Wi-Fi, choose only Tailscale in `Install.command`.
 - TLS 1.3 with a self-signed certificate. The phone pins its SHA-256 fingerprint. The private key lives in the Mac Keychain.
 - Pairing uses a one-time code that ends after three minutes. The phone then holds an access token in its Keychain, only on this device. The Mac stores only its hash.
 - Every action that changes something carries a one-time nonce. The helper remembers the last 256, so a replayed recent request does nothing.
-- The phone never sends code, file paths outside a session, or Aside identifiers to run. The helper accepts a fixed list of actions and checks each input.
-- Private (incognito) sessions and tabs never leave the Mac.
+- The phone sends prompts, session and model names, and choices from fixed lists. It can't send shell commands or read files outside a session's own. The helper accepts a fixed list of actions and checks each input.
+- Private (incognito) sessions and tabs never leave the Mac, also when another session was forked from one.
+- Live view shows a page as it looks on the Mac, including anything private on it. It covers only the web tabs the running session is using, including a tab of yours that you gave it, and Aside hides the passwords it filled in. The pictures stay in memory; neither the Mac helper nor the phone saves them.
+- The phone keeps a cache of session titles, previews and your drafts, readable only while it is unlocked. **Disconnect** deletes it. It doesn't delete a pairing file or a remembered Apple ID password for Re-sign on iPhone; deleting Farside removes the pairing file.
 - Photos sent from the phone stay in `~/Library/Application Support/SidecarChat/Photos` on the Mac. They can outlast a deleted or temporary session. Removing those copies prevents Farside from redisplaying them. Phone photos appear only in the original session. Forks cannot load them.
 - Aside's databases are opened read-only. Farside never writes to them.
 - The auto-renew agent takes no input from the phone except "update now", at most once every 10 minutes. It builds only committed code that passes the tests.
-- The source folder is trusted. Each renewal runs its committed tests and build as your user, on whatever branch is checked out.
+- The source folder is trusted. Each renewal runs its committed tests and build as your user, on whatever branch is checked out. After a `git pull`, the new code installs by itself. Never check out someone else's branch or pull request in this folder; use a second clone.
 
 ## Develop
 
@@ -261,6 +272,7 @@ Farside/
 │   ├── AppUpdate.swift   Update on iPhone: signed manifest, download, checks
 │   ├── PhoneResign.swift Re-sign on iPhone
 │   ├── SessionPhotos.swift  photo selection and preview
+│   ├── LiveTabs.swift    Live view: pictures of the pages a session has open
 │   ├── MacTabs.swift     Mac browser tabs
 │   ├── Markdown.swift    replies: headings, lists, tables, code
 │   └── API.swift         pinned HTTPS client and data types
@@ -273,7 +285,7 @@ Farside/
 │   ├── setup.mjs         install, pair, update, uninstall
 │   ├── Activation.swift  launchd, Keychain and QR helper (SidecarHost)
 │   └── Browse.swift      opens a URL in Aside (SidecarBrowse)
-├── Resign/         Rust re-signer for Re-sign on iPhone (isideload), built by Xcode for devices
+├── Resign/         Rust re-signer for Re-sign on iPhone (isideload), built by Xcode for devices; stub.c without Rust
 ├── supabase/       the optional private update channel (bucket and access rules)
 ├── Tests/          node tests, shell checks, Swift client check
 ├── Brand/          logo and artwork masters
@@ -294,7 +306,8 @@ Farside/
 | "Pairing expired" | Run `Pair.command` and scan the new code. |
 | Farside does not open | The signing ended. Unlock the phone near the Mac and run `node Mac/refresh.mjs run --force`. |
 | Auto-renew says it can't see the iPhone | Unlock the phone, keep it on the Mac's Wi-Fi, and check **Connect via network** in Xcode. |
-| Auto-renew build failed | Read `~/Library/Logs/FarsideRefresh.log`. It names the step that failed. Fix the code, commit, and tap Update Now. |
+| "Xcode isn’t ready" | Run `sudo xcode-select -s /Applications/Xcode.app`. Homebrew may have selected the Command Line Tools instead. |
+| Auto-renew build failed | Read `~/Library/Logs/FarsideRefresh.log`. It names the step that failed. Fix the code, commit, and tap **Update from Mac**. |
 | "Not enough free disk space" | Each build needs at least 8 GB free. Free some space; the agent tries again in an hour. |
 | Xcode says the app limit is reached | A free Apple ID can have 3 of your own apps on a phone. Remove one, then run auto-renew again. |
 | "Unexpected response. Check that both Farside versions match." | Run `Update.command`, or let auto-renew update both. |

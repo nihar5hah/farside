@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { connect as tlsConnect } from 'node:tls';
 import { createInterface } from 'node:readline/promises';
 import { accountKey, Problem } from './aside.mjs';
-import { identity, invite, kind, save } from './bridge.mjs';
+import { identity, invite, kind, save, onlyTailscale, revoke } from './bridge.mjs';
 
 process.umask(0o077);
 const label = 'local.sidecar.chat.mac';
@@ -22,15 +22,15 @@ const run = (bin, args, input) => execFileSync(bin, args, { input, stdio:['pipe'
 const loaded = () => spawnSync('/bin/launchctl',['print', service], {stdio:'ignore'}).status === 0;
 
 function routes() {
-  const privateIPs = [...new Set(Object.values(networkInterfaces()).flat()
-    .filter(i => !i.internal && kind(i.address)).map(i => i.address))];
+  const privateIPs = new Map(Object.entries(networkInterfaces()).flatMap(([name, all]) =>
+    all.filter(i => !i.internal && kind(i.address)).map(i => [i.address, name])));
   // The standalone or Homebrew CLI, the App Store app's own binary, else any `tailscale` on PATH.
   let tail = '';
   for (const bin of ['/usr/local/bin/tailscale', '/opt/homebrew/bin/tailscale', '/Applications/Tailscale.app/Contents/MacOS/Tailscale', 'tailscale']) {
     const ts = spawnSync(bin, ['ip','-4'], {encoding:'utf8', timeout:3000});
     if (ts.status === 0) { tail = ts.stdout.trim(); break; }
   }
-  return privateIPs.map(ip => ({ip, tail:ip === tail}));
+  return [...privateIPs].map(([ip, name]) => ({ip, name, tail:ip === tail}));
 }
 
 async function choose(mode) {
@@ -43,8 +43,11 @@ async function choose(mode) {
     return [tail.ip, wifi];
   }
   if (!choices.length) throw new Problem('Connect Wi-Fi or Tailscale and retry.');
-  console.log('Select only trusted private addresses. Tailscale works away from home.');
-  choices.forEach((r,i) => console.log(i+1, r.tail ? 'Tailscale' : 'Private network', r.ip));
+  console.log('How will your iPhone reach this Mac? Tailscale works away from home.');
+  console.log('With a Wi-Fi address chosen, Farside answers on every private network this Mac joins. With only Tailscale, it answers on Tailscale alone.');
+  // Docker, VPNs and virtual machines add private addresses too, so name the Wi-Fi one.
+  const wifi = spawnSync('/usr/sbin/networksetup',['-listallhardwareports'],{encoding:'utf8'}).stdout?.match(/Wi-Fi\nDevice: (\w+)/)?.[1];
+  choices.forEach((r,i) => console.log(i+1, r.ip, r.tail ? 'Tailscale' : r.name === wifi ? 'Wi-Fi' : `Other network (${r.name})`));
   const term = createInterface({input:process.stdin, output:process.stdout});
   try {
     const selection = await term.question('Address numbers to enable, separated by commas (Enter cancels): ');
@@ -90,7 +93,7 @@ function reachable(ip, pin) {
 // now, plus a saved Tailscale address that is only switched off. The one listener (0.0.0.0) answers on all of them and
 // the phone pins the certificate, so an address change never needs a reinstall.
 export function currentHosts(saved, local) {
-  if (saved.every(ip => local.includes(ip))) return saved;
+  if (saved.every(ip => local.includes(ip)) || onlyTailscale(saved)) return saved; // never widen a Tailscale-only install
   return [...new Set([...saved.filter(ip => local.includes(ip) || kind(ip) === 'Tailscale / private VPN'), ...local])].slice(0, 8);
 }
 
@@ -114,12 +117,12 @@ async function ensureListeners(hosts, pin) {
 const resources = ['SidecarBrowse','catalog.mjs','aside.mjs','bridge.mjs','refresh.mjs'];
 
 async function install(mode) {
-  const hosts = await choose(mode);
-  const {identity:account} = await accountKey();
   // The folder alone doesn't mean installed: release.mjs --setup may have made it first, for release.json.
   if (existsSync(plist) || existsSync(config) || existsSync(host) || loaded())
     throw new Problem('Already installed. Use Pair.command or run Uninstall.command before changing the installation.');
-  const pem = identity(hosts);
+  const {identity:account} = await accountKey(); // before the questions: without Aside there is nothing to install
+  const hosts = await choose(mode);
+  const pem = identity();
   const pin = new X509Certificate(pem).fingerprint256.replaceAll(':','').toLowerCase();
   const xml = agentXML(hosts);
   mkdirSync(agents, {recursive:true});
@@ -136,7 +139,7 @@ async function install(mode) {
   } catch {
     throw new Problem('Setup failed. Run Uninstall.command to remove the partial install before retrying.');
   }
-  console.log('Installed on the selected private addresses, port 47518. Keep the Mac awake and signed in.');
+  console.log(`Installed on port 47518, on ${onlyTailscale(hosts) ? 'Tailscale only' : 'the private networks this Mac joins'}. Keep the Mac awake and signed in.`);
   if (mode !== 'both') {
     await ensureListeners(hosts,pin);
     pair(hosts,pin,account);
@@ -163,6 +166,10 @@ async function main(action,mode) {
     }
     console.log('Updated. Close Farside on the phone for 15 seconds, then reconnect. Pairing is unchanged.');
     return;
+  }
+  if (action === 'unpair') {
+    if (!existsSync(config)) throw new Problem('No Farside installation found.');
+    return console.log(revoke(config) ? 'Signed out the paired iPhone. Run Pair.command to pair again.' : 'No iPhone was paired.');
   }
   if (action === 'pair' || action === 'repair') {
     if (!existsSync(config) || !existsSync(plist)) throw new Problem('Run Install.command first.');

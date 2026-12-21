@@ -119,6 +119,9 @@ export function request() {
 }
 
 function devices() {
+  // With only the Command Line Tools selected (common when Homebrew came first), devicectl and xcodebuild don't exist.
+  if (spawnSync('/usr/bin/xcrun', ['--find', 'devicectl'], { stdio: 'ignore' }).status !== 0)
+    throw new Problem('Xcode isn’t ready. Install it, open it once, then run: sudo xcode-select -s /Applications/Xcode.app');
   const t = mkdtempSync(join(tmpdir(), 'farside-'));
   try {
     execFileSync('/usr/bin/xcrun', ['devicectl', 'list', 'devices', '--json-output', join(t, 'd.json')], { stdio: 'ignore' });
@@ -167,12 +170,10 @@ function build(c, out) {
     const commit = git(c.repo, 'rev-parse', 'HEAD'), subject = git(c.repo, 'log', '-1', '--format=%s', commit);
     run('Copying the source failed', '/bin/zsh', ['-o', 'pipefail', '-c', 'git -C "$0" archive "$1" | tar -x', c.repo, commit], { env: { PATH: '/usr/bin:/bin' } });
     // Share the repo's Rust build cache, so a renewal rebuilds only the re-signer, not every crate.
-    if (existsSync(join(c.repo, 'Resign/target')) && existsSync(join(tree, 'Resign'))) symlinkSync(join(c.repo, 'Resign/target'), join(tree, 'Resign/target'), 'dir');
+    mkdirSync(join(c.repo, 'Resign/target'), { recursive: true });
+    if (existsSync(join(tree, 'Resign'))) symlinkSync(join(c.repo, 'Resign/target'), join(tree, 'Resign/target'), 'dir');
     run('Tests failed', process.execPath, ['--test', ...readdirSync(join(tree, 'Tests')).filter(f => f.endsWith('.test.mjs'))
       .map(f => join('Tests', f))]);
-    const xcodegen = [...(process.env.PATH ?? '').split(':'), '/opt/homebrew/bin', '/usr/local/bin']
-      .map(d => join(d, 'xcodegen')).find(f => f.startsWith('/') && existsSync(f));
-    if (xcodegen) run('XcodeGen failed', xcodegen, ['generate', '--quiet']);
     // Xcode reuses a cached profile until it expires, so a renewal on day 5 would still stop on day 7. Moving
     // Farside's cached profiles aside makes Xcode fetch one that lasts 7 days from now.
     mkdirSync(backup, { recursive: true, mode: 0o700 });
@@ -261,7 +262,11 @@ export function install(repo) {
   const phones = devices().filter(d => d.hardwareProperties?.platform === 'iOS' && d.hardwareProperties?.reality ===
     'physical' && d.connectionProperties?.pairingState === 'paired' && d.connectionProperties?.transportType);
   const device = process.env.FARSIDE_DEVICE || (phones.length === 1 ? phones[0].hardwareProperties.udid : '');
-  if (!device) throw new Problem('Unlock your iPhone near the Mac, or set FARSIDE_DEVICE to its UDID.');
+  if (!device) throw new Problem(phones.length
+    ? 'More than one iPhone is connected. Set FARSIDE_DEVICE to the UDID of yours:\n' + phones.map(d => `  ${d.hardwareProperties.udid}  ${d.deviceProperties?.name ?? 'iPhone'}`).join('\n')
+    : 'No iPhone found. Connect it by cable, unlock it and tap Trust, then try again.');
+  const full = lowDisk();
+  if (full) throw new Problem(`${full}. Free some space, then try again.`);
   // A bundle ID is unique across Apple, so each team gets its own: FARSIDE_BUNDLE_ID, else the saved one, else
   // farside.<team>. A config from before this has no bundle and keeps LEGACY_BUNDLE.
   const old = read(config, null);
@@ -277,9 +282,21 @@ export function install(repo) {
     EnvironmentVariables: { PATH: '/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin' } };
   uninstall(true);
   writeFileSync(plist, execFileSync('/usr/bin/plutil', ['-convert', 'xml1', '-o', '-', '-'], { input: JSON.stringify(agent) }));
-  writeFileSync(requestFile, String(Date.now()), { mode: 0o600 }); // first run renews now, so the expiry is known
+  const from = Date.now();
+  writeFileSync(requestFile, String(from), { mode: 0o600 }); // first run renews now, so the expiry is known
   execFileSync('/bin/launchctl', ['bootstrap', 'gui/' + process.getuid(), plist]);
-  console.log('Auto-renew is on. The Mac is renewing Farside now; it takes a few minutes. Log: ' + logFile);
+  console.log('Auto-renew is on. Building Farside and installing it on the iPhone now; the first time takes a few minutes.\n'
+    + 'Keep the iPhone unlocked. You can close this window: the build goes on. Log: ' + logFile);
+  // Follow the first run, so a failed build shows here and not only in the log.
+  for (;;) {
+    spawnSync('/bin/sleep', ['3']);
+    const s = read(stateFile, {});
+    if (s.lastTry >= from && s.result !== 'running') {
+      if (/^(Failed|Skipped)/.test(s.result)) throw new Problem(s.result);
+      return console.log(s.result === 'ok' ? 'Farside is on your iPhone. If it’s new there, trust your Apple ID on it, then run Pair.command.' : s.result);
+    }
+    if (Date.now() - from > 45 * 60e3) return;
+  }
 }
 
 export function uninstall(keepPlist = false) {

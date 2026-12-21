@@ -18,8 +18,19 @@ import AVFoundation
                     Welcome(connection: $connection)
                 }
             }.tint(Color.ink)
-                .overlay { if phase == .background { Color(uiColor: .systemBackground).ignoresSafeArea() } }
+                .onChange(of: phase) { cover(phase == .background) }
         }
+    }
+}
+
+// Hides the app in the app switcher. On the window itself: sheets and full-screen views sit above the root view.
+@MainActor private func cover(_ hidden: Bool) {
+    for window in UIApplication.shared.connectedScenes.flatMap({ ($0 as? UIWindowScene)?.windows ?? [] }) {
+        window.viewWithTag(47518)?.removeFromSuperview()
+        guard hidden else { continue }
+        let cover = UIView(frame: window.bounds)
+        (cover.tag, cover.backgroundColor) = (47518, .systemBackground)
+        window.addSubview(cover)
     }
 }
 
@@ -95,7 +106,7 @@ private struct Welcome: View {
                         else { Label("Scan Mac code", systemImage: "qrcode.viewfinder").frame(maxWidth: .infinity) }
                     }
                     .buttonStyle(.plain).font(.body.weight(.semibold)).frame(minHeight: 56).contentShape(Capsule())
-                    .foregroundStyle(.black).background(.white, in: Capsule()).disabled(busy)
+                    .foregroundStyle(.black).glass(Capsule(), tint: .white, interactive: true, fill: .white).disabled(busy)
                     #if targetEnvironment(simulator) && DEBUG
                     Button("Preview sample chats") {
                         connection = API(hosts: [], port: 0, pin: "", code: "")
@@ -224,6 +235,37 @@ extension Color {
     static let selectedMode = Color(uiColor: UIColor { traits in
         traits.userInterfaceStyle == .dark ? UIColor(white: 0.28, alpha: 1) : .white
     })
+}
+
+// Liquid Glass is for controls and cards that float over content, never for rows, bubbles or text blocks: a screen then
+// has a handful of glass shapes, not one per row, and scrolling stays cheap. iOS 18 gets the flat fill.
+extension View {
+    @ViewBuilder func glass<S: Shape>(_ shape: S, tint: Color? = nil, interactive: Bool = false,
+                                      fill: Color = .ink.opacity(0.05)) -> some View {
+        if #available(iOS 26, *) { glassEffect(.regular.tint(tint).interactive(interactive), in: shape) }
+        else { background(fill, in: shape) }
+    }
+
+    // Draws the glass shapes inside in one pass.
+    @ViewBuilder func glassGroup() -> some View {
+        if #available(iOS 26, *) { GlassEffectContainer(spacing: 0) { self } } else { self }
+    }
+
+    // The controls under a feed.
+    func floatingBar<Bar: View>(@ViewBuilder _ bar: () -> Bar) -> some View {
+        safeAreaInset(edge: .bottom) { bar().glassGroup().background { ComposerGlow() } }
+    }
+
+    // Fade under the navigation bar, not a hard line. With a second bar below it (Find), only the hard edge keeps the
+    // title readable.
+    @ViewBuilder func softTopEdge(_ soft: Bool) -> some View {
+        if #available(iOS 26, *) { scrollEdgeEffectStyle(soft ? .soft : .hard, for: .top) } else { self }
+    }
+
+    // iOS 26 fogs the top edge of a scroll view, which greys out the header art.
+    @ViewBuilder func clearTopEdge(_ clear: Bool) -> some View {
+        if #available(iOS 26, *) { scrollEdgeEffectHidden(clear, for: .top) } else { self }
+    }
 }
 
 struct Horizon: View {

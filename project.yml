@@ -5,7 +5,7 @@ settings:
   base:
     SWIFT_VERSION: "5.0"
     GENERATE_INFOPLIST_FILE: YES
-    MARKETING_VERSION: 1.3.1
+    MARKETING_VERSION: 1.3.2
     CURRENT_PROJECT_VERSION: 1
     CODE_SIGN_STYLE: Automatic
     INFOPLIST_KEY_NSLocalNetworkUsageDescription: Connect your iPhone directly to your Mac to manage chats.
@@ -51,6 +51,14 @@ targets:
         # Resign/.cargo/config.toml (the iOS deployment target).
         script: |
           [ "$PLATFORM_NAME" = iphoneos ] || exit 0
-          [ -x "$HOME/.cargo/bin/cargo" ] || { echo "error: Re-sign on iPhone needs Rust: install rustup, then run rustup target add aarch64-apple-ios"; exit 1; }
           cd "$SRCROOT/Resign" || exit 1
+          lib=target/aarch64-apple-ios/release/libfarside_resign.a
+          # Rust is optional: without it, link a stub, and only Re-sign on iPhone and Update on iPhone are missing.
+          if ! [ -x "$HOME/.cargo/bin/cargo" ]; then
+            echo "warning: Rust isn't installed, so this build leaves out Re-sign on iPhone and Update on iPhone."
+            mkdir -p "${lib%/*}" && rm -f "$lib" &&
+              xcrun -sdk iphoneos clang -target arm64-apple-ios18.0 -c stub.c -o "${lib%/*}/stub.o" &&
+              xcrun libtool -static -o "$lib" "${lib%/*}/stub.o"
+            exit
+          fi
           exec env -i HOME="$HOME" PATH=/usr/bin:/bin:/usr/sbin:/sbin "$HOME/.cargo/bin/cargo" build --release --locked --lib --target aarch64-apple-ios

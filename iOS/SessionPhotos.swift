@@ -91,7 +91,7 @@ private struct PickedPhoto: Transferable {
     }
 }
 
-private enum PhotoCodec {
+enum PhotoCodec {
     static let invalid = ConnectionError("Couldn’t open this image.")
     static func decode(_ data: Data, edge: Int) throws -> UIImage {
         let options: [CFString: Any] = [
@@ -151,31 +151,41 @@ struct SessionPhoto: View {
     }
 }
 
+// Pinch, or double-tap for 2x.
+struct ZoomableImage: View {
+    let image: UIImage
+    let label: String
+    @State private var zoom: CGFloat = 1
+    @GestureState private var pinch: CGFloat = 1
+
+    var body: some View {
+        GeometryReader { proxy in
+            let scale = min(4, max(1, zoom * pinch))
+            ScrollView([.horizontal, .vertical], showsIndicators: false) {
+                Image(uiImage: image).resizable().scaledToFit()
+                    .frame(width: proxy.size.width * scale, height: proxy.size.height * scale)
+                    .onTapGesture(count: 2) { zoom = zoom > 1 ? 1 : 2 }
+                    .accessibilityLabel(label)
+            }
+            .defaultScrollAnchor(.center)
+            .simultaneousGesture(MagnifyGesture().updating($pinch) { value, state, _ in
+                state = value.magnification
+            }.onEnded { zoom = min(4, max(1, zoom * $0.magnification)) })
+        }
+    }
+}
+
 private struct PhotoViewer: View {
     let preview: UIImage
     let fetch: () async throws -> Data
     @Environment(\.dismiss) private var dismiss
     @State private var full: UIImage?
-    @State private var zoom: CGFloat = 1
-    @GestureState private var pinch: CGFloat = 1
 
     var body: some View {
         NavigationStack {
-            GeometryReader { proxy in
-                let scale = min(4, max(1, zoom * pinch))
-                ScrollView([.horizontal, .vertical], showsIndicators: false) {
-                    Image(uiImage: full ?? preview).resizable().scaledToFit()
-                        .frame(width: proxy.size.width * scale, height: proxy.size.height * scale)
-                        .onTapGesture(count: 2) { zoom = zoom > 1 ? 1 : 2 }
-                        .accessibilityLabel("Attached photo")
-                }
-                .defaultScrollAnchor(.center)
-                .simultaneousGesture(MagnifyGesture().updating($pinch) { value, state, _ in
-                    state = value.magnification
-                }.onEnded { zoom = min(4, max(1, zoom * $0.magnification)) })
-            }
-            .background(.black).navigationTitle("Photo").navigationBarTitleDisplayMode(.inline)
-            .toolbar { Button("Done") { dismiss() } }
+            ZoomableImage(image: full ?? preview, label: "Attached photo")
+                .background(.black).navigationTitle("Photo").navigationBarTitleDisplayMode(.inline)
+                .toolbar { Button("Done") { dismiss() } }
         }
         .preferredColorScheme(.dark).tint(.white)
         .task {

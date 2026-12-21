@@ -23,15 +23,23 @@ function valid(auth, hash) {
     timingSafeEqual(Buffer.from(digest(auth.slice(7))), Buffer.from(hash));
 }
 
-export function identity(hosts) {
+// Anyone who connects can read the certificate, so it carries no addresses: the phone checks only its fingerprint.
+export function identity(hosts = []) {
   return execFileSync('/usr/bin/openssl', ['req','-x509','-nodes','-newkey','rsa:2048',
     '-keyout','/dev/stdout','-subj','/CN=Sidecar','-days','365','-sha256',
-    '-addext','subjectAltName=' + hosts.map(ip => 'IP:' + ip).join(',')], { stdio: ['ignore','pipe','ignore'] });
+    ...(hosts.length ? ['-addext','subjectAltName=' + hosts.map(ip => 'IP:' + ip).join(',')] : [])], { stdio: ['ignore','pipe','ignore'] });
 }
 export function save(file, state) {
   const temp = file + '.' + process.pid;
   writeFileSync(temp, JSON.stringify(state), { mode:0o600 });
   renameSync(temp, file);
+}
+
+// Unpair.command, for a lost phone: its access and any open code stop working at the next request.
+export function revoke(file) {
+  const { access, seen, ...state } = JSON.parse(readFileSync(file, 'utf8'));
+  save(file, { ...state, code:null, until:0 });
+  return !!access;
 }
 
 export function invite(file, hosts, pin, account, port = 47518) {
@@ -68,15 +76,18 @@ export async function cloudSession(item = cloudUser, post = fetch) {
 // any Wi-Fi they share, or on the iPhone's Personal Hotspot, with no reinstall. A connection is kept only when it arrived
 // on a private address (home or office Wi-Fi, hotspot 172.20.10.x, Tailscale 100.64-127.x) or one approved at install.
 // Public addresses are dropped before TLS starts. On a shared network others can reach the port, but every request
-// still needs this phone's 256-bit access token, over TLS with the pinned certificate.
+// still needs this phone's 256-bit access token, over TLS with the pinned certificate. If you approved only Tailscale
+// addresses, it answers on Tailscale alone: that is how to stay off the Wi-Fi you're on.
+const TAILSCALE = 'Tailscale / private VPN';
+export const onlyTailscale = hosts => hosts.length > 0 && hosts.every(ip => kind(ip) === TAILSCALE);
 export function allowedLocal(address, hosts) {
   const ip = String(address ?? '').replace(/^::ffff:/, '');
-  return isIPv4(ip) && (hosts.includes(ip) || !!kind(ip));
+  return isIPv4(ip) && (hosts.includes(ip) || (onlyTailscale(hosts) ? kind(ip) === TAILSCALE : !!kind(ip)));
 }
 
 export async function serve(pem, sockets, file, perform, idle = 12000) {
   let busy = 0, timer, closed = false;
-  const servers = [];
+  const servers = [], peers = new Map();
   function close() {
     if (closed) return;
     closed = true;
@@ -85,6 +96,9 @@ export async function serve(pem, sockets, file, perform, idle = 12000) {
       server.close();
       // Only idle keep-alive connections: a request that arrived just now still gets its reply.
       server.closeIdleConnections();
+      // A connection that never sends a request isn't "idle" to Node. Left open, it would keep this process alive with
+      // no listener, and launchd wouldn't start another: the phone would be locked out.
+      setInterval(() => { if (!busy) server.closeAllConnections(); }, idle / 2).unref();
     }
   }
   function onIdle() {
@@ -129,7 +143,7 @@ export async function serve(pem, sockets, file, perform, idle = 12000) {
       if (!input || typeof input.action !== 'string' || upload !== ['photoNew','photoResume'].includes(input.action)) return reply(400, {});
       const current = JSON.parse(readFileSync(file, 'utf8'));
       if (current.access !== state.access) return reply(401, {});
-      if (!['sessions','history','image','models','savesChats','tabs','skills','appStatus','outputs','file','links','routines','memory','archived','search','stepDetail'].includes(input.action)) {
+      if (!['sessions','history','image','models','savesChats','tabs','skills','appStatus','outputs','file','links','tabView','routines','memory','archived','search','stepDetail'].includes(input.action)) {
         if (typeof input.nonce !== 'string' || !/^[a-f0-9-]{36}$/i.test(input.nonce)) return reply(400, {});
         if (current.seen.includes(input.nonce)) return reply(409, {});
         save(file, { ...current, seen:[...current.seen.slice(-255), input.nonce] });
@@ -139,7 +153,7 @@ export async function serve(pem, sockets, file, perform, idle = 12000) {
       if (input.action === 'updateApp') return reply(200, request());
       if (input.action === 'cloudSession') return reply(200, await cloudSession());
       const dispatch = perform ?? await connect(undefined, state.account);
-      reply(200, await dispatch(input, started));
+      reply(200, await dispatch(input, started, () => res.destroyed));
     } catch (error) {
       reply(422, { error: error instanceof Problem ? error.message : 'Check Aside on your Mac.' });
     } finally { busy--; onIdle(); }
@@ -154,7 +168,12 @@ export async function serve(pem, sockets, file, perform, idle = 12000) {
       server.on('connection', socket => {
         let hosts = [];
         try { hosts = JSON.parse(readFileSync(file, 'utf8')).hosts ?? []; } catch { /* no state: refuse */ }
-        if (!allowedLocal(socket.localAddress, hosts)) socket.destroy();
+        // Both ends: a router that forwards the port shows a public sender. One device gets at most 16 of the 24
+        // connections, so it can't take them all (the phone uses up to 6).
+        const from = socket.remoteAddress, open = peers.get(from) ?? 0;
+        if (open >= 16 || ![socket.localAddress, from].every(ip => allowedLocal(ip, hosts))) return socket.destroy();
+        peers.set(from, open + 1);
+        socket.once('close', () => { const n = peers.get(from) - 1; if (n) peers.set(from, n); else peers.delete(from); });
       });
       servers.push(server);
       server.listen(socket);

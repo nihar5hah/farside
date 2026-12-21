@@ -234,6 +234,106 @@ test('real Swift client, TLS pin, one-use QR, model, history and actions on loop
   assert.deepEqual(calls,['sessions','models','history','new','photoResume','image','resume','steer','queue','stop','tabs','open','archive','delete']);
 });
 
+test('Live view shows only the running session\'s own tabs, and takes a picture only between steps', async t => {
+  const home = mkdtempSync(join(tmpdir(), 'sidecar-live-'));
+  t.after(() => rmSync(home, {recursive:true}));
+  const root = join(home, '.aside/u/37');
+  mkdirSync(root, {recursive:true});
+  const state = new DatabaseSync(join(root,'state.db')), bay = new DatabaseSync(join(root,'bayside.sqlite'));
+  t.after(() => { state.close(); bay.close(); });
+  state.exec(`CREATE TABLE sessions (id TEXT, parent_id TEXT, trigger TEXT, status TEXT, incognito INT, archived_at INT, updated_at INT,
+      active_tab_target_id TEXT, browser_binding TEXT);
+    CREATE TABLE session_tabs (session_id TEXT, target_id TEXT, url TEXT, data TEXT, created_at INT);
+    INSERT INTO sessions VALUES ('demo123',NULL,NULL,'running',0,NULL,1,'T2','{"profileId":"Profile 1","browserMode":"default"}'),
+      ('kid','demo123','{"type":"subagent"}','running',0,NULL,1,NULL,NULL), ('side','demo123','{"type":"sidechat"}','running',0,NULL,1,'S1',NULL),
+      ('private','demo123','{"type":"subagent"}','running',1,NULL,1,'P1',NULL), ('masked','demo123','{"type":"subagent"}','running',0,NULL,1,'P2','{"browserMode":"incognito"}'),
+      ('other',NULL,NULL,'running',0,NULL,1,'O1',NULL);
+    INSERT INTO session_tabs VALUES ('demo123','T1','https://example.org/a?q=x#y','{"title":"One\\npage","snapshotTree":"PAGE TEXT"}',1),
+      ('demo123','T2','https://example.org/b','{}',2), ('demo123','T3','https://example.org/login','{"handedOff":true}',3),
+      ('demo123','T4','chrome://settings','{}',4), ('demo123','T5','https://u:p@example.org/','{}',5), ('kid','K1','https://kid.example/','{}',1),
+      ('kid','T1','https://example.org/a?q=x#y','{}',1), ('side','S1','https://side.example/','{}',1), ('private','P1','https://private.example/','{}',1),
+      ('masked','P2','https://private.example/','{}',1), ('other','O1','https://other.example/','{}',1);`);
+  bay.exec('CREATE TABLE bayside_events (session TEXT, seq INT, at INT, kind TEXT, body TEXT)');
+  let seq = 0;
+  const log = (e, session = 'demo123') => bay.prepare('INSERT INTO bayside_events VALUES (?,?,0,?,?)').run(session, ++seq, e.kind, JSON.stringify(e));
+  const call = (id, session, name = 'repl') =>
+    log({kind:'message',message:{role:'assistant',content:[{type:'toolCall',id,name,arguments:{action:'spawn'}}]}}, session);
+  const done = (toolCallId, session) => log({kind:'message',message:{role:'toolResult',toolCallId,content:[]}}, session);
+  for (const session of ['demo123', 'demo123/kid']) {
+    log({kind:'input',requestId:'r',message:{role:'user',content:'Go'}}, session); log({kind:'turnStart',turnId:'t',requestId:'r'}, session);
+  }
+  const jpeg = Buffer.concat([Buffer.from([0xff,0xd8,0xff]), Buffer.alloc(40)]).toString('base64');
+  const runs = [];
+  let content = [{type:'text',text:'https://other.example/'},{type:'image',data:jpeg,mimeType:'image/jpeg'}];
+  const perform = await connect(async (args, input) => {
+    if (args[0] === 'account') return { account:{ id:37,createdAt:1 } };
+    if (args[3] === 'list') return { sessions:[chat] };
+    runs.push({args, input});
+    if (content === null) throw new Error('tab closed');
+    return {run:{content}};
+  }, undefined, home, undefined, 1200);
+  const view = (path, prompt, gone) => perform({action:'tabView', id:chat.id, path, prompt}, undefined, gone);
+  const first = await view();
+  assert.deepEqual(first.tabs.map(t => [t.id, t.title, t.url, t.shortened]), [['T1','One page','https://example.org/a',true],
+    ['T2','example.org','https://example.org/b',undefined], ['K1','kid.example','https://kid.example/',undefined]]);
+  assert.deepEqual([first.shown, first.image], ['T2', jpeg], 'follows the tab in use');
+  assert.ok(!JSON.stringify(first).includes('PAGE TEXT') && !JSON.stringify(first).includes('other.example'));
+  assert.deepEqual(runs[0].args, ['--account','u37','repl','--profile=Profile 1','--title','Farside','--json','--file','-']);
+  assert.match(runs[0].input, /attachBrowserTab\("T2"\)/);
+  assert.equal((await view('T1')).shown, 'T1');
+  assert.equal((await view('O1"); evil("')).shown, 'T2', 'a tab of another session, or code, is never used');
+  assert.ok(runs.every(r => !/O1|evil/.test(r.input)));
+  // A step runs: nothing touches the tab until it ends, then the waiting request gets its picture at once.
+  call('c1'); runs.length = 0;
+  const { step, image } = await view();
+  assert.deepEqual([step, image, runs.length], ['', undefined, 0], 'the first answer never waits');
+  const started = Date.now();
+  assert.equal((await view(undefined, step)).image, undefined);
+  assert.ok(Date.now() - started >= 1100 && !runs.length, 'waits, then answers without a picture');
+  setTimeout(() => done('c1'), 300);
+  const after = await view(undefined, step);
+  assert.deepEqual([after.image, runs.length], [jpeg, 1]);
+  assert.ok(after.step);
+  // The phone left while waiting; a tab that closed; a reply that is no JPEG.
+  call('c2'); runs.length = 0;
+  setTimeout(() => done('c2'), 100);
+  let left = false; setTimeout(() => { left = true; }, 50);
+  await view(undefined, after.step, () => left);
+  assert.equal(runs.length, 0);
+  // A quiet session gets a new picture at the end of the wait: its page may still have been loading.
+  const quiet = await view(), asked = Date.now();
+  assert.deepEqual([(await view(undefined, quiet.step)).image, Date.now() - asked >= 1100], [jpeg, true]);
+  // A question or confirmation waits for you, not for the page.
+  for (const name of ['ask_user_question', 'request_action_confirmation']) {
+    call(name, undefined, name);
+    assert.equal((await view()).image, jpeg);
+    done(name);
+  }
+  // While the session waits for its subagent, show the subagent's tab. A tab they share is left alone while either works.
+  call('s1', undefined, 'subagent');
+  state.exec("UPDATE sessions SET active_tab_target_id = 'K1' WHERE id = 'kid'");
+  const kid = await view();
+  assert.deepEqual([kid.shown, kid.image], ['K1', jpeg]);
+  assert.equal((await view('T1')).image, jpeg);
+  state.exec("UPDATE sessions SET active_tab_target_id = 'T1' WHERE id = 'kid'");
+  assert.equal((await view()).shown, 'T1', 'also when it works in a tab of the session');
+  done('s1');
+  call('k1', 'demo123/kid');
+  assert.deepEqual([(await view('T1')).image, (await view('T2')).image], [undefined, jpeg]);
+  done('k1', 'demo123/kid');
+  state.exec(`UPDATE session_tabs SET data = '{"handedOff":true}' WHERE session_id = 'kid' AND target_id = 'T1'`);
+  assert.ok(!(await view()).tabs.some(tab => tab.id === 'T1'), 'handed to you by one of them');
+  // The script itself: only a web page, and it ends by itself when the page doesn't answer.
+  const script = new (async () => {}).constructor('attachBrowserTab', 'display', 'setTimeout', runs.at(-1).input), shots = [];
+  const shoot = url => script(async () => ({url: () => url, screenshot: async () => url}), shot => shots.push(shot), () => {});
+  await shoot('https://example.org/'); await shoot('file:///private.pdf');
+  assert.deepEqual(shots, ['https://example.org/']);
+  await assert.rejects(script(() => new Promise(() => {}), () => {}, give => give()), /No answer/);
+  for (content of [null, [], [{type:'image',data:'AAAAAAAA'}]]) assert.deepEqual(Object.keys(JSON.parse(JSON.stringify(await view()))), ['tabs','shown','step']);
+  state.exec("UPDATE sessions SET status = 'idle'");
+  assert.deepEqual((await view()).tabs, [], 'nothing once the session ends');
+});
+
 test('actual child process gets local-only options, prompts via stdin and scoped outputs', t => {
   const home = mkdtempSync(join(tmpdir(), 'sidecar-home-'));
   t.after(() => rmSync(home, { recursive:true }));
@@ -474,6 +574,53 @@ test('connections are kept on private networks (any Wi-Fi, hotspot, Tailscale) a
     assert.ok(allowedLocal(ip, hosts), ip);
   for (const ip of ['8.8.8.8', '100.128.0.1', '172.32.0.1', '127.0.0.1', '::1', '', undefined])
     assert.ok(!allowedLocal(ip, hosts), String(ip));
+  // Only Tailscale approved: stay off whatever Wi-Fi the Mac is on.
+  assert.ok(allowedLocal('100.99.1.2', ['100.101.102.103']));
+  assert.ok(!allowedLocal('192.168.1.20', ['100.101.102.103']));
+});
+
+test('connections that never send a request cannot keep a closing helper alive or take every slot', async t => {
+  const dir = mkdtempSync(join(tmpdir(),'sidecar-silent-'));
+  t.after(() => rmSync(dir,{recursive:true}));
+  const file = join(dir,'pairing.json'), pem = identity(['127.0.0.1']);
+  invite(file,['127.0.0.1'],'fixture','demo');
+  const server = await serve(pem,[{host:'127.0.0.1',port:0}],file, async () => [], 300);
+  t.after(server.close);
+  const {connect} = await import('node:tls');
+  const {port} = server.servers[0].address();
+  const ends = Array.from({length:20}, () => new Promise(resolve => {
+    const s = connect({host:'127.0.0.1',port,ca:pem}), from = Date.now();
+    let up = false;
+    s.on('secureConnect', () => { up = true; }).on('error', () => {}).on('close', () => resolve({up, ms:Date.now() - from}));
+  }));
+  const all = await Promise.race([Promise.all(ends), new Promise(r => setTimeout(r, 4000, null).unref())]);
+  assert.ok(all, 'a silent connection outlived the helper');
+  assert.equal(all.filter(e => e.up).length, 16, 'one device gets at most 16 of the 24 connections');
+});
+
+test('Unpair signs out the paired phone and any open code at once', async t => {
+  const { revoke } = await import('../Mac/bridge.mjs');
+  const dir = mkdtempSync(join(tmpdir(),'sidecar-unpair-'));
+  t.after(() => rmSync(dir,{recursive:true}));
+  const file = join(dir,'pairing.json'), pem = identity(['127.0.0.1']);
+  const invitation = invite(file,['127.0.0.1'],'fixture','demo');
+  const server = await serve(pem,[{host:'127.0.0.1',port:0}],file, async () => [], 5000);
+  t.after(server.close);
+  const {request} = await import('node:https');
+  const call = (path, secret) => new Promise((resolve,reject) => {
+    const req = request({host:'127.0.0.1',port:server.servers[0].address().port,method:'POST',path,ca:pem,agent:false,
+      headers:{'Content-Type':'application/json',Authorization:'Bearer '+secret}}, res => {
+        let body=''; res.on('data',d=>{body+=d}); res.on('end',()=>resolve({status:res.statusCode, body}));
+      });
+    req.on('error',reject); req.end('{"action":"sessions"}');
+  });
+  const {access} = JSON.parse((await call('/pair',invitation.code)).body);
+  assert.equal((await call('/chat',access)).status, 200);
+  const next = invite(file,['127.0.0.1'],'fixture','demo');
+  assert.equal(revoke(file), true);
+  assert.equal((await call('/chat',access)).status, 401, 'the old phone still works');
+  assert.equal((await call('/pair',next.code)).status, 401, 'an open code still pairs');
+  assert.equal(revoke(file), false);
 });
 
 test('archived sessions open read-only and can be deleted, never resumed', async t => {
@@ -587,4 +734,6 @@ test('Pair and Repair use the Mac’s current addresses when a saved one is gone
   assert.equal(currentHosts(saved, ['10.0.1.20', '100.101.102.103', '192.168.1.4']), saved, 'all active: unchanged');
   assert.deepEqual(currentHosts(saved, ['192.168.1.4']), ['100.101.102.103', '192.168.1.4'], 'new Wi-Fi; Tailscale only off');
   assert.deepEqual(currentHosts(['10.0.1.20'], []), []);
+  const tail = ['100.101.102.103'];
+  assert.equal(currentHosts(tail, ['192.168.1.4']), tail, 'Tailscale only stays Tailscale only');
 });

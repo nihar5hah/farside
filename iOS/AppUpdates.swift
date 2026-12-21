@@ -38,31 +38,34 @@ struct AppUpdates: View {
                         .clipShape(.rect(cornerRadius: 24, style: .continuous))
                         .listRowInsets(EdgeInsets()).listRowBackground(Color.clear)
                 }
-                // The flow that needs no Mac: the phone downloads the update the Mac published, re-signs it with
-                // your Apple ID and installs it, anywhere with internet. Shown even when the Mac can't be reached.
-                Section {
-                    if let m = cloud.available {
-                        LabeledContent("Available") { Text("\(m.version) · \(m.notes)").multilineTextAlignment(.trailing) }
-                        Button { Task { await cloud.installAvailable() } } label: {
-                            HStack(spacing: 10) {
-                                if cloud.progress != nil || resigner.stage != nil { ProgressView() }
-                                Text(resigner.stage ?? (cloud.progress.map { "Downloading \(Int($0 * 100))%" } ?? "Update on iPhone"))
-                            }.frame(maxWidth: .infinity, minHeight: 30)
+                // Needs the owner's own update channel (Mac/release.mjs --setup). Without one, updates come from the Mac.
+                if cloud.hasSession || cloud.error != nil {
+                    // The flow that needs no Mac: the phone downloads the update the Mac published, re-signs it with
+                    // your Apple ID and installs it, anywhere with internet. Shown even when the Mac can't be reached.
+                    Section {
+                        if let m = cloud.available {
+                            LabeledContent("Available") { Text("\(m.version) · \(m.notes)").multilineTextAlignment(.trailing) }
+                            Button { Task { await cloud.installAvailable() } } label: {
+                                HStack(spacing: 10) {
+                                    if cloud.progress != nil || resigner.stage != nil { ProgressView() }
+                                    Text(resigner.stage ?? (cloud.progress.map { "Downloading \(Int($0 * 100))%" } ?? "Update on iPhone"))
+                                }.frame(maxWidth: .infinity, minHeight: 30)
+                            }
+                            .disabled(cloud.progress != nil || resigner.stage != nil)
+                        } else {
+                            // Without a session, connect's own error (for example "run --setup") is the one to show.
+                            Button { Task { await cloud.connect(api: api); if cloud.hasSession { await cloud.check() } } } label: {
+                                HStack(spacing: 10) {
+                                    if cloud.checking { ProgressView() }
+                                    Text(cloud.checking ? "Checking…" : "Check for Update")
+                                }.frame(maxWidth: .infinity, minHeight: 30)
+                            }
+                            .disabled(cloud.checking)
                         }
-                        .disabled(cloud.progress != nil || resigner.stage != nil)
-                    } else {
-                        // Without a session, connect's own error (for example "run --setup") is the one to show.
-                        Button { Task { await cloud.connect(api: api); if cloud.hasSession { await cloud.check() } } } label: {
-                            HStack(spacing: 10) {
-                                if cloud.checking { ProgressView() }
-                                Text(cloud.checking ? "Checking…" : "Check for Update")
-                            }.frame(maxWidth: .infinity, minHeight: 30)
-                        }
-                        .disabled(cloud.checking)
+                        if let e = cloud.error { Text(e).font(.footnote).foregroundStyle(.secondary) }
+                    } header: { Text("Update on iPhone") } footer: {
+                        Text("Works anywhere with internet: Farside downloads each published update, then re-signs and installs it itself with your Apple ID and LocalDevVPN. It checks when you open it, at most once an hour. Needs Re-sign on iPhone (below) set up once.")
                     }
-                    if let e = cloud.error { Text(e).font(.footnote).foregroundStyle(.secondary) }
-                } header: { Text("Update on iPhone") } footer: {
-                    Text("Works anywhere with internet: Farside downloads each published update, then re-signs and installs it itself with your Apple ID and LocalDevVPN. It checks by itself every hour. Needs Re-sign on iPhone (below) set up once.")
                 }
                 Section {
                     if let expires {

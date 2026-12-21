@@ -733,3 +733,19 @@ test('history reuses a read until the log or session changes, and reports a read
   assert.equal(history(dir, 's'), null);
   assert.deepEqual(history(join(dir, 'none'), 's'), [], 'no log at all is an empty chat');
 });
+
+test('a fork of a private session never shows the private text', t => {
+  const root = mkdtempSync(join(tmpdir(), 'sidecar-private-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const bay = new DatabaseSync(join(root, 'bayside.sqlite')), state = new DatabaseSync(join(root, 'state.db'));
+  bay.exec('CREATE TABLE bayside_events (session TEXT, seq INTEGER, epoch INTEGER, at INTEGER, kind TEXT, body TEXT, PRIMARY KEY (session, seq))');
+  state.exec("CREATE TABLE sessions (id TEXT, incognito INTEGER); INSERT INTO sessions VALUES ('open',0), ('secret',1), ('a',0), ('b',0)");
+  const add = (session, seq, body) => bay.prepare('INSERT INTO bayside_events VALUES (?,?,0,0,?,?)').run(session, seq, body.kind, JSON.stringify(body));
+  const reply = text => ({ kind: 'message', message: { role: 'assistant', content: [{ type: 'text', text }] } });
+  for (const s of ['open', 'secret']) add(s, 1, reply(`from ${s}`));
+  for (const [s, from] of [['a', 'open'], ['b', 'secret']]) { add(s, 1, { kind: 'fork', from, upTo: 1 }); add(s, 2, reply('own')); }
+  bay.close(); state.close();
+  const texts = id => history(root, id).map(m => m.text);
+  assert.deepEqual(texts('a'), ['from open', 'own']);
+  assert.deepEqual(texts('b'), ['own']);
+});
