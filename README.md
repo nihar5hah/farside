@@ -85,7 +85,7 @@ With [Connect from Anywhere](#connect-from-anywhere) on, the same HTTPS connecti
 - Every prompt you sent and every reply, up to the latest 1,000 messages. Routine runs and other child sessions open read-only.
 - **Started** and **Ended** show the turn times recorded by Aside, in the iPhone’s local time. Older sessions can lack these times.
 - Tap **Copy** below a reply to copy its text, including Markdown. The copy stays on the phone and expires after two minutes.
-- Tap **Fork** below a reply to start a new session that continues from that point, with the model you choose. The session menu forks the whole session. Aside gets the last messages (up to 20, or 24 KB of text) as background, not the files, tool results or open tabs. The original stays as it is.
+- Tap **Fork** below a reply to start a new session that continues from that point, with the model you choose. The session menu forks the whole session. Aside gets your last messages and its replies (up to 20 in all, or 24 KB of text) as background, not its notes between steps, the files, tool results or open tabs. The original stays as it is.
 - Opening a session or returning from the background takes you to the newest message. Scroll up to read earlier messages. Tap **Latest** to return, or **New messages** if a reply arrived while you were reading.
 - Long-press a prompt and select **Add to draft** to edit its text and send it again. This keeps your existing draft and does not resend attachments.
 - The conversation starts with the latest 32 messages. Tap **Load earlier messages** above them to see more. **Find in session** searches all messages fetched from the Mac, including earlier pages.

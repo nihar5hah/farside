@@ -181,7 +181,10 @@ function savePhotos(root, photos, prompt) {
 function forkInput(prompt, id, rows) {
   const intro = `${id} (for more, try aside.sessions.messages(${JSON.stringify(id)}) in the REPL):\n\n`, lines = [];
   let room = Math.min(24000, 32768 - Buffer.byteLength(prompt + forkNote + intro));
-  for (const m of rows.filter(m => ['user', 'assistant'].includes(m.role) && m.text).slice(-20).reverse()) {
+  // Your messages and the replies that end a turn, not the notes Aside writes between its steps: those can fill all 20.
+  const texts = rows.filter(m => ['user', 'assistant'].includes(m.role) && m.text)
+    .filter((m, i, all) => m.role === 'user' || m.endedAt || all[i + 1]?.role !== 'assistant');
+  for (const m of texts.slice(-20).reverse()) {
     // Indented, so that text it quotes from a page or an email can't pass for a message of yours.
     const who = m.role === 'user' ? 'User: ' : 'Assistant: ', text = Buffer.from(m.text.replace(/\r\n?|[\n\u2028\u2029]/g, '\n  '));
     const over = who.length + text.length + 2 - room;
