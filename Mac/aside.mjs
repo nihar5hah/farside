@@ -36,7 +36,7 @@ function cli(args, input = '', timeout = 25_000) {
     const child = execFile(executable, ['--host', 'local', ...args], {
       env: { HOME: home, PATH: '/usr/bin:/bin:/usr/sbin:/sbin', ASIDE_CLI_UPDATE_CHECK: '0', CI: '1' },
       timeout, maxBuffer: 12 * 1024 * 1024
-    }, (error, stdout) => {
+    }, (error, stdout, stderr) => {
       let result;
       try { result = JSON.parse(stdout); } catch { /* Never return raw CLI diagnostics. */ }
       if (result?.outcome === 'timed_out' && result.session?.id) {
@@ -48,7 +48,9 @@ function cli(args, input = '', timeout = 25_000) {
       } else if (error?.killed) {
         reject(new Problem('Aside may still be working. Check the chat before trying again.', {cause:{killed:true}}));
       } else if (error || !result || result.outcome === 'failed') {
-        reject(new Problem('Aside could not complete the request. Check the chat and model on your Mac.'));
+        // Aside's own words when its app is closed: its background part still answers, and lists the chats.
+        reject(new Problem(/is not connected to the daemon/.test(stdout + stderr) ? 'Aside isn’t open on your Mac. Open it there, then try again.'
+          : 'Aside could not complete the request. Check the chat and model on your Mac.'));
       } else resolve(result);
     });
     child.stdin.on('error', () => {}); // CLI can exit before consuming input.

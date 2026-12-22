@@ -367,6 +367,10 @@ case "$*" in
   "--account u17 exec --permission ask --model test/model --json --timeout 5s")
     [ "$(cat)" = "--host remote" ] || exit 3
     echo '{"session":{"id":"new"},"answer":"Accepted"}' ;;
+  "--account u17 exec --permission ask --effort low --json --timeout 5s")
+    echo 'Aside Browser profile for account u0 - me@example.com ("Profile 0") is not connected to the daemon. Make sure it is running.' >&2; exit 1 ;;
+  "--account u17 exec --permission ask --effort max --json --timeout 5s")
+    echo '{"session":{"id":"new3"},"answer":"It is not connected to the daemon"}' ;;
   *) exit 4 ;;
 esac
 `, { mode:0o700 });
@@ -388,6 +392,9 @@ esac
     assert.deepEqual(await perform({action:'resume',id:'demo',prompt:'wait'}),{id:'demo',answer:null});
     assert.deepEqual(await perform({action:'history',id:'demo'}),[{role:'assistant',text:'Preview'}]);
     assert.equal((await perform({action:'new',prompt:'--host remote',model:{provider:'test',id:'model'}})).answer,'Accepted');
+    await assert.rejects(perform({action:'new',prompt:'x',effort:'low'}), {message:'Aside isn’t open on your Mac. Open it there, then try again.'});
+    assert.equal((await perform({action:'new',prompt:'x',effort:'max'})).answer,'It is not connected to the daemon');
+    await assert.rejects(perform({action:'new',prompt:'x',effort:'off'}), /could not complete/);
   `], {env: {HOME:home, PATH:'/usr/bin:/bin'}, timeout:10000});
 });
 

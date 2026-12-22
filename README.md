@@ -156,7 +156,7 @@ Farside never works around Aside's sign-in. It uses only the `aside` CLI and rea
 6. On the iPhone, open Settings → General → VPN & Device Management and trust your Apple ID. This is needed once.
 7. Double-click `Pair.command`. Open Farside, tap **Scan Mac code**, and scan the code within three minutes. Allow camera and local network access. Farside also asks to send notifications: that is only for the unread count on its icon.
 
-The helper stops again after 12 seconds of no activity. The Mac must be awake: Farside can't reach a sleeping Mac, so keep a laptop plugged in and open if you use it away from home.
+The helper stops again after 12 seconds of no activity. The Mac must be awake: Farside can't reach a sleeping Mac, so keep a laptop plugged in and open if you use it away from home. Keep Aside open there too: while it's closed, you can read chats but not start one.
 
 The Mac files keep the project's first name, Sidecar: `~/Library/Application Support/SidecarChat/`, the login items `local.sidecar.chat.mac`, `local.sidecar.chat.refresh` and `local.sidecar.chat.remote`, and the `SidecarHost` helper are all Farside.
 
