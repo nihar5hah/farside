@@ -34,7 +34,7 @@ struct Chat: Identifiable, Hashable, Codable {
 struct Todo: Codable, Hashable { let text, status: String }
 struct MemoryHit: Codable, Hashable, Identifiable { let path, title, snippet: String; var id: String { path } }
 struct SiteSkill: Codable, Hashable { let name, description: String }
-struct BrowserTab: Identifiable, Hashable, Codable, Sendable { let id, title, url: String; let active: Bool; var shortened: Bool? }
+struct BrowserTab: Identifiable, Hashable, Codable, Sendable { let id, title, url: String; let active: Bool; var shortened: Bool?; var target: String? }
 struct OutputFile: Identifiable, Hashable, Codable, Sendable {
     let path: String
     let size: Int
@@ -212,6 +212,7 @@ enum Tunnel {
     nonisolated(unsafe) static var port: (@Sendable () async -> Int?)?
     nonisolated(unsafe) static var restart: (@Sendable (_ port: Int) async -> Void)?   // unless it already runs on another port
     nonisolated(unsafe) static var used = false   // the last request went through it
+    static let base = OSAllocatedUnfairLock<URL?>(initialState: nil)   // where the last request reached the Mac, through it or not
     // Messages and uploads under way in it. A restart would cut them off, and then nobody knows whether they arrived.
     static let sending = OSAllocatedUnfairLock(initialState: 0)
 }
@@ -321,6 +322,24 @@ struct API: Codable, Sendable {
     func links(_ id: String) async throws -> TaskLinks { try await send("links", id: id) }
     /// Waits on the Mac, up to 12 s, for the agent's current step to end. `after` is the last reply's step.
     func tabView(_ id: String, tab: String?, after: String?) async throws -> LiveTabsReply { try await send("tabView", id: id, prompt: after, path: tab) }
+    /// Starts live video of a tab: one of a session's, or any that `tabs` lists. Returns the key for `videoNext`.
+    func videoStart(_ id: String?, tab: String) async throws -> String {
+        struct Reply: Decodable { let key: String }
+        let reply: Reply = try await send("videoStart", id: id, path: tab)
+        return reply.key
+    }
+    /// The video that is ready, or what comes within 10 s, and what the Mac's camera is doing. Asked several times a second,
+    /// so it goes straight to where videoStart reached the Mac. An error means: start again.
+    func videoNext(_ key: String) async throws -> (data: Data, state: String) {
+        guard let base = Tunnel.base.withLock({ $0 }) else { throw ConnectionError("Can’t reach the paired Mac.") }
+        var req = request(base.appendingPathComponent("chat"), body: try JSONEncoder().encode(["action": "videoNext", "path": key]))
+        req.timeoutInterval = 20
+        let (data, response) = try await Self.session(pin: pin, pairing: false).data(for: req)
+        guard let reply = response as? HTTPURLResponse, reply.statusCode == 200, let state = reply.value(forHTTPHeaderField: "X-Farside-Video") else {
+            throw ConnectionError((try? JSONDecoder().decode(Failure.self, from: data))?.error ?? "Live view stopped.")
+        }
+        return (data, state)
+    }
     func routines() async throws -> [Routine] { try await send("routines") }
     func archived() async throws -> [Chat] { try await send("archived") }
     func stepDetail(_ id: String, callId: String) async throws -> StepDetail { try await send("stepDetail", id: id, path: callId) }
@@ -426,7 +445,7 @@ struct API: Codable, Sendable {
         let session = Self.session(pin: pin, pairing: pairing)
         defer { if pairing { session.finishTasksAndInvalidate() } }
         let write = !["sessions", "models", "history", "pair", "savesChats", "tabs", "skills", "appStatus",
-                      "outputs", "file", "image", "links", "tabView", "routines", "memory", "archived", "search", "stepDetail"].contains(action)
+                      "outputs", "file", "image", "links", "tabView", "videoStart", "routines", "memory", "archived", "search", "stepDetail"].contains(action)
         // Only race read-only probes. A pairing code or chat command is submitted once.
         // Returns nil when no address answered, so nothing was sent and another set of addresses may be tried.
         func attempt(_ candidates: [String], tunnel: Bool = false) async throws -> T? {
@@ -479,6 +498,7 @@ struct API: Codable, Sendable {
                     switch (response as? HTTPURLResponse)?.statusCode {
                     case 200:
                         Tunnel.used = base.port != port
+                        Tunnel.base.withLock { $0 = base }
                         if !Tunnel.used, let host = base.host, !hosts.contains(host) { Hotspot.last = host }
                         return try JSONDecoder().decode(T.self, from: data)
                     case 401: throw ConnectionError("Pairing expired. Run Pair.command on the Mac and scan a new code.")
@@ -646,8 +666,8 @@ private actor Samples {
         case "savesChats": data = Data("true".utf8)
         case "skills": data = try JSONEncoder().encode([SiteSkill(name: "calendar", description: "Check availability and plan events.")])
         case "tabs": data = try JSONEncoder().encode([
-            BrowserTab(id:"1", title:"Kyoto City Guide", url:"https://example.org/kyoto", active:true),
-            BrowserTab(id:"2", title:"Train timetables", url:"https://example.org/trains", active:false, shortened:true)])
+            BrowserTab(id:"1", title:"Kyoto City Guide", url:"https://example.org/kyoto", active:true, target:"t2"),
+            BrowserTab(id:"2", title:"Train timetables", url:"https://example.org/trains", active:false, shortened:true, target:"t1")])
         case "outputs":
             data = try JSONEncoder().encode([
                 OutputFile(path: "artifacts/kyoto-itinerary.md", size: 4_820, modified: Date.now.addingTimeInterval(-420).ISO8601Format()),
@@ -686,6 +706,7 @@ private actor Samples {
             let tab = tabs.first { $0.id == path } ?? tabs[step / 3 % 3]
             data = try JSONEncoder().encode(LiveTabsReply(tabs: tabs, step: "\(step)", shown: tab.id,
                                                     image: prompt == "\(step)" ? nil : SamplePage.draw(tab.title, rows: 3 + step)))
+        case "videoStart": throw ConnectionError("Sample mode has no live video.")
         case "memory": data = try JSONEncoder().encode([
             MemoryHit(path: "travel/japan.md", title: "Japan trip", snippet: "Prefers early trains and quiet temples. Staying near Higashiyama.")])
         case "routines":

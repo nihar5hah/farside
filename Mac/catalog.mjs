@@ -768,6 +768,52 @@ export function settledStep(root, id) {
   return last.eventID + '/' + (last.steps?.length ?? 0);
 }
 
+// Whether live video (video.mjs) may show a picture it just took of this tab, and whether a step that uses the tab is running.
+// Aside hides the passwords it fills only while it takes a picture, and two pictures at once undo each other's hiding. So:
+// nothing during the steps of a session that ever filled one, nor while a step may take its own picture. A script can fill
+// with something an earlier step prepared, hence "ever". `logs` keeps how far each running session's log was read.
+const SECRET = /passwordManager|\bsecret\s*\(/, PICTURE = /screenshot/i;
+export function filming(root, target, logs) {
+  let state, bay, show = true, busy = false;
+  try {
+    state = open(join(root, 'state.db'));
+    bay = open(join(root, 'bayside.sqlite'));
+    const sessions = state.prepare(`SELECT s.id, t.target_id IS NOT NULL AS uses, json_extract(t.data, '$.handedOff') AS handedOff
+      FROM sessions s LEFT JOIN session_tabs t ON t.session_id = s.id AND t.target_id = ?
+      WHERE s.status IN ('running', 'suspended') AND s.incognito = 0`).all(target);
+    if (sessions.some(s => s.handedOff)) return { show: false, busy: false, handedOff: true };
+    for (const { id, uses } of sessions) {
+      if (!logs.has(id)) logs.set(id, { key: logKey(root, id), seq: 0, secret: false, calls: new Map() });
+      const log = logs.get(id), steps = stepsSince(bay, log); // also one that began and ended since the last check
+      if (uses) busy ||= log.calls.size > 0;
+      if (steps.some(code => uses ? log.secret || PICTURE.test(code) : SECRET.test(code))) show = false;
+    }
+    return { show, busy, handedOff: false };
+  } catch { return { show: false, busy: true, handedOff: false }; } finally { state?.close(); bay?.close(); } // can't tell
+}
+
+function stepsSince(db, log) {
+  const first = !log.seq, began = [];
+  for (const row of db.prepare(`WITH m AS (SELECT seq, kind, body, CASE kind WHEN 'custom' THEN '$.data' ELSE '$.message' END AS at
+        FROM bayside_events WHERE session = ? AND seq > ? AND kind IN ('message', 'custom', 'turnEnd', 'rewind') AND json_valid(body))
+      SELECT seq, kind, body ->> (at || '.role') AS role, body ->> (at || '.event') AS event, body ->> (at || '.toolCallId') AS result, body ->> '$.turnId' AS turn,
+        CASE body ->> (at || '.role') WHEN 'assistant' THEN body -> (at || '.content') END AS content FROM m ORDER BY seq`).iterate(log.key, log.seq)) {
+    log.seq = row.seq;
+    if (row.role === 'toolResult') log.calls.delete(row.result);
+    else if (row.kind === 'turnEnd' && !row.turn?.includes(':') || row.kind === 'rewind' || row.role === 'turn-lifecycle' && row.event === 'finished') log.calls.clear();
+    const parts = parseJSON(row.content);
+    for (const p of Array.isArray(parts) ? parts : []) {
+      const icon = p?.type === 'toolCall' && typeof p.name === 'string' && toolLabel(p.name, p.arguments ?? {})?.[0];
+      if (!icon || WAITS.includes(icon)) continue;
+      const code = JSON.stringify(p.arguments) ?? '';
+      log.secret ||= SECRET.test(code);
+      log.calls.set(p.id, code);
+      began.push(code);
+    }
+  }
+  return first ? [...log.calls.values()] : [...log.calls.values(), ...began];
+}
+
 // Match Aside's local storage lookup. A transcript marker takes priority over an empty folder.
 function sessionStorage(root, { id, createdAt }) {
   const base = join(root, 'sessions');

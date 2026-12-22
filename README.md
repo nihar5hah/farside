@@ -100,7 +100,9 @@ With [Connect from Anywhere](#connect-from-anywhere) on, the same HTTPS connecti
 - Tap a step to see its command output or file diff. Tap a subagent step to open the subagent's session read-only.
 - The top of a session says where it came from: **Branched from**, **Started by** (subagents) or **Routine run of**.
 - While a session runs, its **Plan** card shows Aside's checklist and how much is done.
-- **Live view:** while a session runs, a card shows the web page Aside has open. Tap it for full screen: zoom in, switch between the session's tabs, or open the page on the phone. It is a picture, not video: a new one comes when a step ends, and about every 12 seconds in between if no step is running. Farside takes pictures only while the card or the full-screen view is on your screen, and never during a step, so it doesn't get in Aside's way.
+- **Live view:** while a session runs, a card shows the web page Aside has open, with a new picture after each step. Tap it for live video in full screen: zoom in, switch between the session's tabs, or open the page on the phone. The video shows about 8 pictures a second on your Wi-Fi and 4 through Connect from Anywhere, without sound. It pauses while Aside fills in a password or takes its own picture. Farside films only while the video is on your screen.
+- **Watch a Tab** (session list, **•••** menu) shows any web page open in Aside as live video, also with no session running. It is view only. While you watch a page, Aside answers its "Are you sure?" pop-ups with OK.
+- Live video uses up to about 8 MB a minute through Connect from Anywhere, and up to 22 MB on Wi-Fi or Tailscale. A page that doesn't move uses almost nothing.
 - If a session waits for you on the Mac, Farside shows what it waits for: the question and its options, or the app, site or file an approval is for. Secure forms show only that a form is waiting.
 - The session menu shows the model, thinking effort, speed, permission (**Guard** or **Full access**) and how full the context window is. It can also copy the session ID, archive or delete the session.
 - Find in session, share loaded messages, and pull to refresh.
@@ -126,7 +128,7 @@ Aside allows these only from its own apps, so Farside shows them but cannot chan
 
 | You want to | Do this |
 |---|---|
-| Change the model of an existing session | Change it in the session's side panel in Aside on the Mac, or start a new session with another model. |
+| Change the model of an existing session | Tap the model's name, then **Continue with Another Model**. That is a fork: a new session that knows the last messages. To keep the same session, change the model in its side panel in Aside on the Mac. |
 | Approve or answer a paused session | Answer in Aside on the Mac. Farside shows what the session waits for. |
 | Run, pause or edit a routine | Use Aside on the Mac. |
 | Rename, pin, mark as read or unarchive a session | Use Aside on the Mac. |
@@ -260,7 +262,7 @@ To turn off auto-renew: `node Mac/refresh.mjs uninstall`. `Uninstall.command` al
 
 ## Security
 
-**What a paired phone can do:** anyone with your unlocked iPhone, or its access token, can read your Aside sessions, see the pages a running session has open, and start new ones, also with **Full access**, which lets Aside act on your Mac without asking. Treat the phone like the Mac. If you lose it, run `Unpair.command`: its access ends at once. Showing a new pairing code doesn't end it; pairing another phone does.
+**What a paired phone can do:** anyone with your unlocked iPhone, or its access token, can read your Aside sessions, watch the web pages open in Aside, and start new sessions, also with **Full access**, which lets Aside act on your Mac without asking. Treat the phone like the Mac. If you lose it, run `Unpair.command`: its access ends at once. Showing a new pairing code doesn't end it; pairing another phone does.
 
 - The helper answers on port 47518 on private networks (`10.x`, `172.16–31.x`, `192.168.x`, the Personal Hotspot’s `172.20.10.x`, Tailscale `100.64–127.x`), and launchd advertises it there as `_farside._tcp`. Public addresses are dropped before TLS starts. Cafe, hotel and office Wi-Fi are private networks too: devices there can see and reach the port, and could keep it busy, but every request needs this iPhone’s 256-bit access token (or, for pairing, the code on your screen) over TLS with the pinned certificate. To stay off shared Wi-Fi, choose only Tailscale in `Install.command`.
 - **Connect from Anywhere** is off until you turn it on. The phone and the Mac then make a key each and exchange the public halves over their existing connection. `SidecarTunnel` accepts only the paired phone's key, passes its bytes to the helper on this Mac and nowhere else, and asks the router for nothing. The certificate check and the access token work as on Wi-Fi, inside iroh's own end-to-end encryption. A relay sees both IP addresses, times and sizes; iroh's public directory lists which relay reaches the Mac's key. Someone who learns that key can find the Mac's network addresses, but can't connect. Pairing and turning it on work only on a private network. `Unpair.command`, pairing another phone and the switch end it within seconds.
@@ -269,7 +271,8 @@ To turn off auto-renew: `node Mac/refresh.mjs uninstall`. `Uninstall.command` al
 - Every action that changes something carries a one-time nonce. The helper remembers the last 256, so a replayed recent request does nothing.
 - The phone sends prompts, session and model names, and choices from fixed lists. It can't send shell commands or read files outside a session's own. The helper accepts a fixed list of actions and checks each input.
 - Private (incognito) sessions and tabs never leave the Mac, also when another session was forked from one.
-- Live view shows a page as it looks on the Mac, including anything private on it. It covers only the web tabs the running session is using, including a tab of yours that you gave it, and Aside hides the passwords it filled in. The pictures stay in memory; neither the Mac helper nor the phone saves them.
+- Live view shows a page as it looks on the Mac, including anything private on it. The paired phone can watch every normal web tab open in Aside, but no private (incognito) ones and no files or Aside pages. Aside hides the passwords it filled in from pictures. Farside also stops filming a tab during a step that fills in a password or takes a picture, and during every later step of a session that filled one in. It recognizes such a step by its code in Aside's log, so now and then a picture could slip through. It can't see scripts that other tools run through `aside repl` or `aside mcp`: don't watch a tab while one of them signs in there.
+- For video, the pictures lie briefly in a temporary folder on the Mac. Farside deletes it when the video ends. The phone saves neither pictures nor video.
 - The phone keeps a cache of session titles, previews and your drafts, readable only while it is unlocked. **Disconnect** deletes it. It doesn't delete a pairing file or a remembered Apple ID password for Re-sign on iPhone; deleting Farside removes the pairing file.
 - Photos sent from the phone stay in `~/Library/Application Support/SidecarChat/Photos` on the Mac. They can outlast a deleted or temporary session. Removing those copies prevents Farside from redisplaying them. Phone photos appear only in the original session. Forks cannot load them.
 - Aside's databases are opened read-only. Farside never writes to them.
@@ -288,7 +291,7 @@ Farside/
 │   ├── AppUpdate.swift   Update on iPhone: signed manifest, download, checks
 │   ├── PhoneResign.swift Re-sign on iPhone
 │   ├── SessionPhotos.swift  photo selection and preview
-│   ├── LiveTabs.swift    Live view: pictures of the pages a session has open
+│   ├── LiveTabs.swift    Live view: pictures and live video of open pages
 │   ├── MacTabs.swift     Mac browser tabs
 │   ├── Markdown.swift    replies: headings, lists, tables, code
 │   └── API.swift         pinned HTTPS client and data types
@@ -296,11 +299,13 @@ Farside/
 │   ├── bridge.mjs        HTTPS server (launchd socket activation)
 │   ├── aside.mjs         actions, through the aside CLI
 │   ├── catalog.mjs       read-only reads of Aside's SQLite and files
+│   ├── video.mjs         live video: films a tab and sends it to the phone
 │   ├── refresh.mjs       auto-renew and update agent
 │   ├── remote.mjs        turns Connect from Anywhere on and off
 │   ├── release.mjs       publish an update for Update on iPhone
 │   ├── setup.mjs         install, pair, update, uninstall
 │   ├── Activation.swift  launchd, Keychain and QR helper (SidecarHost)
+│   ├── Video.swift       turns the pictures into HEVC video (SidecarVideo)
 │   └── Browse.swift      opens a URL in Aside (SidecarBrowse)
 ├── Resign/         Rust re-signer for Re-sign on iPhone (isideload), built by Xcode for devices; stub.c without Rust
 │   └── Tunnel/           Connect from Anywhere (iroh): the Mac's SidecarTunnel, and the phone's end

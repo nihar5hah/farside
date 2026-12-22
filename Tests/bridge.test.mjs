@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { execFile, execFileSync } from 'node:child_process';
+import { execFile, execFileSync, spawn } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync, readFileSync, copyFileSync, existsSync, symlinkSync, truncateSync, utimesSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -9,6 +9,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { serve, kind, identity, invite, revoke } from '../Mac/bridge.mjs';
 import { turnOff, turnOn } from '../Mac/remote.mjs';
 import { connect, Problem } from '../Mac/aside.mjs';
+import { running, start, stop } from '../Mac/video.mjs';
 
 test('bind only private IPv4 network addresses', () => {
   for (const ip of ['0.0.0.0','127.0.0.1','8.8.8.8','100.128.0.1','172.32.0.1'])
@@ -304,6 +305,24 @@ test('Live view shows only the running session\'s own tabs, and takes a picture 
   // A quiet session gets a new picture at the end of the wait: its page may still have been loading.
   const quiet = await view(), asked = Date.now();
   assert.deepEqual([(await view(undefined, quiet.step)).image, Date.now() - asked >= 1100], [jpeg, true]);
+  // While a tab is on live video, nothing else takes pictures. Only a session's own viewer hears at once that Aside uses another.
+  const cameras = [], launch = () => { const c = spawn('/bin/sleep', ['60']); cameras.push(c); return c; };
+  t.after(() => cameras.forEach(c => c.kill()));
+  runs.length = 0;
+  for (const [id, listed] of [['T1', true], ['T1', false], ['closed', false]]) {
+    const key = start(root, {id, listed}, false, launch, undefined, () => spawn('/bin/cat')), asked = Date.now();
+    await view(undefined, quiet.step);
+    assert.deepEqual([runs.length, Date.now() - asked >= 1100], [0, listed]);
+    stop(key);
+  }
+  await view();
+  assert.equal(runs.length, 0, 'the camera may still be taking its last picture');
+  await Promise.all(cameras.map(c => new Promise(end => { c.once('close', end); c.kill(); })));
+  assert.equal((await view()).image, jpeg);
+  const film = (path, gone) => perform({action:'videoStart', id:chat.id, path}, undefined, gone);
+  await assert.rejects(film('T3'), /waiting for you/);
+  await assert.rejects(film('O1'), /no longer open/, 'a tab of another session');
+  assert.deepEqual([await film('T1', () => true), running()], [{}, false], 'the viewer closed before the camera could start');
   // A question or confirmation waits for you, not for the page.
   for (const name of ['ask_user_question', 'request_action_confirmation']) {
     call(name, undefined, name);
@@ -477,12 +496,12 @@ test('offline upgrade keeps pairing, binary, and agent unchanged', t => {
   for (const path of [dir, pkg, join(home,'Library/LaunchAgents')]) mkdirSync(path, {recursive:true});
   const keep = [join(dir,'pairing.json'),join(dir,'SidecarHost'),agent];
   for (const path of keep) writeFileSync(path,'keep');
-  const files = ['aside.mjs','bridge.mjs','catalog.mjs','refresh.mjs','remote.mjs'];
+  const files = ['aside.mjs','bridge.mjs','catalog.mjs','refresh.mjs','remote.mjs','video.mjs'], programs = ['SidecarBrowse','SidecarVideo'];
   for (const name of [...files,'setup.mjs']) copyFileSync(join('Mac',name),join(pkg,name));
-  writeFileSync(join(pkg,'SidecarBrowse'),'fixture',{mode:0o700});
+  for (const name of programs) writeFileSync(join(pkg,name),'fixture',{mode:0o700});
   execFileSync(process.execPath, [join(pkg,'setup.mjs'),'update'], {env:{HOME:home}});
   for (const path of keep) assert.equal(readFileSync(path,'utf8'),'keep');
-  for (const name of [...files,'SidecarBrowse']) {
+  for (const name of [...files,...programs]) {
     assert.deepEqual(readFileSync(join(dir,name)),readFileSync(join(pkg,name)));
     assert.equal(existsSync(join(dir,name+'.next')), false);
   }
@@ -814,7 +833,7 @@ test('turning Connect from Anywhere on makes a key for this Mac, and needs Sidec
   writeFileSync(file,'{"access":"a"}');
   for (const bad of [undefined,'ab','AB'.repeat(32),['ab'.repeat(32)]]) assert.throws(() => turnOn(file,bad,() => true), Problem);
   // The real folder may have no SidecarTunnel, so run a copy of the module next to one.
-  for (const name of ['aside.mjs','catalog.mjs','remote.mjs']) copyFileSync(join('Mac',name),join(dir,name));
+  for (const name of ['aside.mjs','catalog.mjs','remote.mjs','video.mjs']) copyFileSync(join('Mac',name),join(dir,name));
   const copy = await import(join(dir,'remote.mjs')), phone = 'ab'.repeat(32);
   assert.throws(() => copy.turnOn(file,phone,() => true), /without Rust/);
   writeFileSync(join(dir,'SidecarTunnel'),'');

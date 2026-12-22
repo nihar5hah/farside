@@ -5,6 +5,7 @@ DerivedData/
 # Built by the .command files on each Mac
 Mac/SidecarHost
 Mac/SidecarBrowse
+Mac/SidecarVideo
 Mac/SidecarTunnel
 # Design reference canvases, not part of the app
 taste/

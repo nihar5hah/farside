@@ -9,6 +9,7 @@ import { gzipSync } from 'node:zlib';
 import { connect, Problem } from './aside.mjs';
 import { request, status } from './refresh.mjs';
 import { save, turnOff, turnOn } from './remote.mjs';
+import { next, running, stop } from './video.mjs';
 
 export function kind(ip) {
   if (!isIPv4(ip)) return;
@@ -106,7 +107,7 @@ export async function serve(pem, sockets, file, perform, idle = 12000, remote = 
   }
   function onIdle() {
     clearTimeout(timer);
-    if (!closed && !busy) timer = setTimeout(() => { if (!busy) close(); }, idle);
+    if (!closed && !busy) timer = setTimeout(() => { if (running()) onIdle(); else if (!busy) close(); }, idle);
   }
   async function handle(req, res) {
     let away = false;
@@ -152,7 +153,7 @@ export async function serve(pem, sockets, file, perform, idle = 12000, remote = 
       if (!input || typeof input.action !== 'string' || upload !== ['photoNew','photoResume','photoFork'].includes(input.action)) return reply(400, {});
       const current = JSON.parse(readFileSync(file, 'utf8'));
       if (current.access !== state.access) return reply(401, {});
-      if (!['sessions','history','image','models','savesChats','tabs','skills','appStatus','outputs','file','links','tabView','routines','memory','archived','search','stepDetail'].includes(input.action)) {
+      if (!['sessions','history','image','models','savesChats','tabs','skills','appStatus','outputs','file','links','tabView','videoStart','videoNext','routines','memory','archived','search','stepDetail'].includes(input.action)) {
         if (typeof input.nonce !== 'string' || !/^[a-f0-9-]{36}$/i.test(input.nonce)) return reply(400, {});
         if (current.seen.includes(input.nonce)) return reply(409, {});
         save(file, { ...current, seen:[...current.seen.slice(-255), input.nonce] });
@@ -170,8 +171,16 @@ export async function serve(pem, sockets, file, perform, idle = 12000, remote = 
         if (away) throw new Problem('Connect to the same Wi-Fi as your Mac first.');
         return reply(200, remote.on(file, input.path));
       }
+      if (input.action === 'videoNext') { // path: the key from videoStart. No Aside call: the phone asks several times a second.
+        res.once('close', () => { if (!res.writableFinished) stop(input.path); }); // the viewer closed
+        const video = await next(input.path);
+        if (!video) throw new Problem('Live view stopped. Open it again.');
+        res.once('finish', video.sent);
+        res.writeHead(200, { 'Content-Type':'application/octet-stream', 'Cache-Control':'no-store', 'X-Farside-Video':video.state });
+        return res.end(video.body);
+      }
       const dispatch = perform ?? await connect(undefined, state.account);
-      reply(200, await dispatch(input, started, () => res.destroyed));
+      reply(200, await dispatch(input, started, () => res.destroyed, away));
     } catch (error) {
       reply(422, { error: error instanceof Problem ? error.message : 'Check Aside on your Mac.' });
     } finally { busy--; onIdle(); }

@@ -1,7 +1,8 @@
+import AVFoundation
 import SwiftUI
 
-// Live view: the web pages a running session has open. Aside can't stream a tab, so the Mac takes a picture each time a
-// step ends. One request waits there for the next picture, so nothing polls.
+// Live view: the web pages a running session has open. The card shows a picture the Mac takes each time a step ends. One
+// request waits there for the next picture, so nothing polls. Full screen shows video (LiveVideo).
 @MainActor @Observable final class LiveTabs {
     struct Picture { let image: UIImage; let date: Date }
     private(set) var tabs: [LiveTabsReply.Tab] = []
@@ -11,6 +12,8 @@ import SwiftUI
 
     // A new run starts empty, not with the last run's pages.
     func clear() { (tabs, pictures, pinned) = ([], [:], nil) }
+
+    init(_ tabs: [LiveTabsReply.Tab] = []) { self.tabs = tabs }
 
     var tab: LiveTabsReply.Tab? { tabs.first { $0.id == pinned ?? shown } ?? tabs.first }
 
@@ -36,6 +39,94 @@ import SwiftUI
     }
 }
 
+// Live video of one tab. The Mac answers each request with the HEVC it has ready, usually one picture, and the next request
+// goes out when the last reply is here, so a slow line gets fewer pictures, never old ones.
+@MainActor @Observable final class LiveVideo {
+    let screen = Screen()
+    private(set) var tab: String?      // whose picture is on the screen
+    private(set) var size = CGSize.zero
+    private(set) var state = ""        // starting, live, paused, closed, handed or failed, as the Mac says; empty when not connected
+    private(set) var problem: String?
+    @ObservationIgnored private(set) var shown = Date.distantPast   // when the last picture came
+
+    final class Screen: UIView {
+        override class var layerClass: AnyClass { AVSampleBufferDisplayLayer.self }
+        var renderer: AVSampleBufferVideoRenderer { (layer as! AVSampleBufferDisplayLayer).sampleBufferRenderer }
+    }
+
+    /// Until the tab closes or the task is cancelled. The Mac stops filming when the request that waits there ends.
+    func watch(_ api: API, chatID: String?, tab: String) async {
+        if self.tab != tab { (self.tab, problem, state) = (nil, nil, "") }
+        defer { if state != "closed" { state = "" } }
+        var failures = 0.0
+        while !Task.isCancelled {
+            do {
+                let key = try await api.videoStart(chatID, tab: tab)
+                var reader = VideoReader()
+                screen.renderer.flush()
+                state = "starting"
+                repeat {
+                    let part = try await api.videoNext(key)
+                    for frame in reader.add(part.data) {
+                        screen.renderer.enqueue(frame)
+                        size = frame.formatDescription?.presentationDimensions() ?? size
+                        (self.tab, shown, problem, failures) = (tab, .now, nil, 0)
+                    }
+                    if state != part.state { state = part.state }
+                    if screen.renderer.status == .failed { throw ConnectionError("The video stopped.") }
+                } while !["closed", "handed", "failed"].contains(state)
+                if state == "closed" { return }
+                problem = "Can’t show this tab right now."
+            } catch {
+                guard !Task.isCancelled else { return }
+                (state, problem) = ("", error.localizedDescription)
+            }
+            failures += 1
+            try? await Task.sleep(for: .seconds(min(30, pow(2, failures - 1))))
+        }
+    }
+}
+
+// Mac/Video.swift's output: [u32 length][u32 ms][NAL units, each after its u32 length; a key frame starts with VPS, SPS and PPS].
+struct VideoReader {
+    private var buffer = Data()
+    private(set) var format: CMFormatDescription?
+    private static func int(_ data: Data, _ at: Int = 0) -> Int {
+        data.dropFirst(at).prefix(4).reduce(0) { $0 << 8 | Int($1) }
+    }
+
+    mutating func add(_ data: Data) -> [CMSampleBuffer] {
+        buffer += data
+        var frames: [CMSampleBuffer] = []
+        while buffer.count >= 8, buffer.count - 8 >= Self.int(buffer) {
+            let count = Self.int(buffer), ms = Self.int(buffer, 4)
+            var body = buffer.dropFirst(8).prefix(count), sets: [Data] = []
+            buffer = Data(buffer.dropFirst(8 + count))
+            while body.count > 4, let kind = body.dropFirst(4).first, (32...34).contains(kind >> 1 & 63) { // VPS, SPS, PPS
+                let length = Self.int(body)
+                sets.append(Data(body.dropFirst(4).prefix(length)))
+                body = body.dropFirst(4 + length)
+            }
+            if sets.count == 3 { format = try? CMFormatDescription(hevcParameterSets: sets) }
+            guard let format, !body.isEmpty, let block = try? CMBlockBuffer(length: body.count),
+                  (try? body.withUnsafeBytes({ try block.replaceDataBytes(with: $0) })) != nil,
+                  let frame = try? CMSampleBuffer(dataBuffer: block, formatDescription: format, numSamples: 1,
+                      sampleTimings: [CMSampleTimingInfo(duration: .invalid, presentationTimeStamp: CMTime(value: CMTimeValue(ms), timescale: 1000),
+                                                         decodeTimeStamp: .invalid)], sampleSizes: [body.count]) else { continue }
+            // ponytail: each picture shows as it comes. If uneven gaps bother anyone, give the layer a clock that runs 0.15 s behind.
+            frame.sampleAttachments[0][.displayImmediately] = true
+            frames.append(frame)
+        }
+        return frames
+    }
+}
+
+private struct VideoScreen: UIViewRepresentable {
+    let screen: LiveVideo.Screen
+    func makeUIView(context: Context) -> LiveVideo.Screen { screen }
+    func updateUIView(_ view: LiveVideo.Screen, context: Context) {}
+}
+
 struct LiveTabsWatch: ViewModifier {
     let live: LiveTabs
     @Binding var open: Bool
@@ -45,7 +136,7 @@ struct LiveTabsWatch: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .fullScreenCover(isPresented: $open) { LiveTabsViewer(live: live, running: running) }
+            .fullScreenCover(isPresented: $open) { LiveTabsViewer(live: live, running: running, api: api, chatID: chatID) }
             .onChange(of: running) { if running { live.clear() } }
             .task(id: "\(active)-\(live.pinned ?? "")") { if active { await live.watch(api, chatID: chatID) } }
     }
@@ -102,21 +193,48 @@ private struct LivePicture: View {
 struct LiveTabsViewer: View {
     let live: LiveTabs
     let running: Bool
+    let api: API
+    var chatID: String?   // nil: any open tab, not a session's
+    @State private var video = LiveVideo()
     @Environment(\.dismiss) private var dismiss
     @Environment(\.openURL) private var openURL
+    @Environment(\.scenePhase) private var phase
+
+    // What the video is doing, or nil while there is none to speak of and the pictures have to do.
+    private var status: String? {
+        switch video.state {
+        case "live": "Live"
+        case "paused": "Paused while Aside signs in or takes its own picture."
+        case "closed": "This tab closed on your Mac."
+        case "starting": "Starting live video…"
+        default: chatID == nil ? video.problem ?? "Starting live video…" : nil
+        }
+    }
 
     var body: some View {
-        let tab = live.tab, picture = tab.flatMap { live.pictures[$0.id] }
+        let tab = live.tab, picture = tab.flatMap { live.pictures[$0.id] }, target = running && phase == .active ? tab?.id : nil
+        let playing = ["live", "paused"].contains(video.state)
+        // Once the video fails, new pictures come again, and the newest of both is the one to show.
+        let filmed = tab != nil && video.tab == tab?.id && (playing || video.state == "closed" || picture.map { $0.date < video.shown } ?? true)
         NavigationStack {
             Group {
-                if let picture { ZoomableImage(image: picture.image, label: "Picture of \(tab?.title ?? "the page")").id(tab?.id) }
-                else { LivePicture(image: nil).opacity(running ? 1 : 0).frame(maxWidth: .infinity, maxHeight: .infinity) }
+                if filmed {
+                    Zoomable(label: "Live video of \(tab?.title ?? "the page")") {
+                        VideoScreen(screen: video.screen).aspectRatio(video.size, contentMode: .fit)
+                    }.id(tab?.id)
+                } else if let picture { ZoomableImage(image: picture.image, label: "Picture of \(tab?.title ?? "the page")").id(tab?.id) }
+                else { LivePicture(image: nil).opacity(running && chatID != nil ? 1 : 0).frame(maxWidth: .infinity, maxHeight: .infinity) }
             }
             .background(Color.paper.ignoresSafeArea())
             .floatingBar {
                 VStack(spacing: 10) {
                     Group {
-                        if let picture {
+                        if running, let status = status ?? (filmed ? video.problem ?? "The video stopped. Trying again…" : nil) {
+                            HStack(spacing: 6) {
+                                if video.state == "live" { Circle().fill(.red).frame(width: 7, height: 7) }
+                                Text(status)
+                            }.accessibilityElement(children: .combine)
+                        } else if let picture {
                             Text(running ? "Updated \(Text(picture.date, style: .relative)) ago. Refreshes after each step."
                                  : "The session finished. This is the last picture.")
                         } else if !running { Text("The session finished.") }
@@ -146,6 +264,9 @@ struct LiveTabsViewer: View {
             }
         }
         .tint(Color.ink)
+        .task(id: target) { if let target { await video.watch(api, chatID: chatID, tab: target) } }
+        .onChange(of: playing) { UIApplication.shared.isIdleTimerDisabled = $1 }
+        .onDisappear { UIApplication.shared.isIdleTimerDisabled = false }
     }
 
     private func chip(_ title: String, id: String?) -> some View {

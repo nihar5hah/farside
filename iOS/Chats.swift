@@ -276,6 +276,7 @@ private struct NewChatDraft: Identifiable, Equatable {
     var speed: String?
     var fullAccess = false   // Aside's "Full access" permission; Guard (ask first) otherwise
     var fork: Fork?
+    var picksModel = false   // opens with the model list: the reason for this fork
     var phase: DraftPhase = .composing
     var createdAt: Date = Date()
 
@@ -743,8 +744,8 @@ private final class ChatsStore {
     }
 
     /// A new session that starts with another one's messages as background. That one stays as it is.
-    func openFork(of id: String, title: String, after: String? = nil) {
-        var draft = NewChatDraft(id: UUID(), fork: .init(id: id, title: title, after: after))
+    func openFork(of id: String, title: String, after: String? = nil, picksModel: Bool = false) {
+        var draft = NewChatDraft(id: UUID(), fork: .init(id: id, title: title, after: after), picksModel: picksModel)
         // The same model, but always Guard: you give each session Full access yourself.
         if let chat = chat(for: id) {
             if let provider = chat.provider, let model = chat.modelID {
@@ -1041,6 +1042,7 @@ private struct SessionListView: View {
     @State private var pendingRemoval = Set<String>()
     @State private var problem: String?
     @State private var showRoutines = false
+    @State private var showTabs = false
     @State private var showApp = false
     @State private var hideSigning = false
     @Environment(\.dynamicTypeSize) private var size
@@ -1127,6 +1129,7 @@ private struct SessionListView: View {
                 Menu {
                     Button("Refresh", systemImage: "arrow.clockwise") { Task { await store.refreshSessions(userInitiated: true) } }
                     Button("Routines", systemImage: "clock.arrow.circlepath") { showRoutines = true }
+                    Button("Watch a Tab", systemImage: "play.rectangle") { showTabs = true }
                     Button("Archived", systemImage: "archivebox") { store.path.append(.archived) }
                     Button("Search Memory", systemImage: "brain") { showMemory = true }
                     Button("Farside App", systemImage: "arrow.down.app") { showApp = true }
@@ -1161,6 +1164,7 @@ private struct SessionListView: View {
         .sheet(isPresented: $showRoutines) {
             Routines(api: store.api) { id in store.routineRuns.insert(id); store.path.append(.chat(id)) }
         }
+        .sheet(isPresented: $showTabs) { MacTabs(api: store.api) }
         .sheet(isPresented: $showApp) { AppUpdates(api: store.api) }
         .sheet(isPresented: $showMemory) { MemorySearch(api: store.api) }
         .alert(permanent ? "Delete session permanently?" : "Archive session?", isPresented: Binding(
@@ -1743,6 +1747,7 @@ private struct TaskComposer: View {
             if let error { Text(error).font(.footnote).foregroundStyle(.red) }
             if opened { Label("Opened in Aside on the Mac", systemImage: "checkmark").font(.footnote) }
         }
+        .onAppear { if draft.picksModel { draft.picksModel = false; models = true } }
         .onDisappear { preflight?.cancel(); preflight = nil; checking = false }
         .sheet(isPresented: $models) { ModelPickerSheet(store: store, selection: $draft.modelSelection) }
         .sheet(isPresented: $tabs) { MacTabs(api: store.api) { draft.promptText.addReference($0) } }
@@ -2455,10 +2460,10 @@ private struct ChatDetailView: View {
             Button("OK", role: .cancel) {}
         } message: { Text(removeError ?? "") }
         .alert(chat?.modelID ?? "Mac default model", isPresented: $showModelInfo) {
-            Button("New Session") { store.openNewChat() }
-            Button("OK", role: .cancel) {}
+            Button("Continue with Another Model") { store.openFork(of: chatID, title: displayTitle, picksModel: true) }
+            Button("Cancel", role: .cancel) {}
         } message: {
-            Text("Aside keeps a session on the model it started with, and only Aside on your Mac can change it. Switch it in this session’s side panel on the Mac, or start a new session here with any model.")
+            Text("Aside keeps a session on the model it started with. You can continue this one on another model in a new session: it knows the last messages, but not the files or open tabs.")
         }
         .task(id: chatID) {
             await store.loadHistory(for: chatID, userInitiated: false)
@@ -2547,7 +2552,7 @@ private struct ChatDetailView: View {
                         Text(chat?.modelID ?? "Mac default").font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
                             .frame(minHeight: 44)
                     }.accessibilityLabel("Model, \(chat?.modelID ?? "Mac default")")
-                    .accessibilityHint("Explains how to change this session’s model")
+                    .accessibilityHint("Continues this session on another model")
                     Spacer()
                     Button {
                         if searching { query = ""; searching = false }

@@ -155,6 +155,12 @@ struct SessionPhoto: View {
 struct ZoomableImage: View {
     let image: UIImage
     let label: String
+    var body: some View { Zoomable(label: label) { Image(uiImage: image).resizable().scaledToFit() } }
+}
+
+struct Zoomable<Content: View>: View {
+    let label: String
+    @ViewBuilder let content: Content
     @State private var zoom: CGFloat = 1
     @GestureState private var pinch: CGFloat = 1
 
@@ -162,8 +168,9 @@ struct ZoomableImage: View {
         GeometryReader { proxy in
             let scale = min(4, max(1, zoom * pinch))
             ScrollView([.horizontal, .vertical], showsIndicators: false) {
-                Image(uiImage: image).resizable().scaledToFit()
+                content
                     .frame(width: proxy.size.width * scale, height: proxy.size.height * scale)
+                    .contentShape(Rectangle())
                     .onTapGesture(count: 2) { zoom = zoom > 1 ? 1 : 2 }
                     .accessibilityLabel(label)
             }

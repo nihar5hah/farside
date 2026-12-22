@@ -116,7 +116,7 @@ async function ensureListeners(hosts, pin) {
 }
 
 // SidecarTunnel is missing when Rust isn't installed: everything but Connect from anywhere works without it.
-const resources = ['SidecarBrowse','catalog.mjs','aside.mjs','bridge.mjs','refresh.mjs','remote.mjs','SidecarTunnel']
+const resources = ['SidecarBrowse','SidecarVideo','catalog.mjs','aside.mjs','bridge.mjs','refresh.mjs','remote.mjs','video.mjs','SidecarTunnel']
   .filter(name => name !== 'SidecarTunnel' || existsSync(join(import.meta.dirname, name)));
 
 async function install(mode) {

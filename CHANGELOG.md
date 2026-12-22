@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.5
+
+- **Live video:** Live view in full screen is now video, not single pictures: about 8 pictures a second on your Wi-Fi and 4 through Connect from Anywhere. It pauses while Aside fills in a password or takes its own picture.
+- **Watch a Tab:** watch any web page open in Aside, also with no session running. It is in the session list's ••• menu.
+- **Continue with Another Model:** tap the model's name in a session to go on with another one, in a new session that knows the last messages.
+
 ## 1.4
 
 - **Connect from Anywhere:** use Farside on mobile data or any Wi-Fi, with no VPN. Turn it on once in Farside App while the phone is on the Mac's network. The phone and the Mac find each other with [iroh](https://iroh.computer) and connect directly when their networks allow it, else through iroh's free relay, which can't read anything. The Mac opens no port and accepts only your paired phone's key. It is off until you turn it on, and needs Rust on the Mac.

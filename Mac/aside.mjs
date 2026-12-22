@@ -1,7 +1,8 @@
-import { execFile } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync, writeFileSync, lstatSync, rmSync, closeSync, constants, fstatSync, openSync, readSync, realpathSync } from 'node:fs';
-import { archived, assistantEntry, forkNote, history, historyImage, links, liveTabs, models, photoNote, readableArchived, readableChild, routines, search, sessionDetails, sessionFiles, settledStep, shortenTabURL, stepDetail } from './catalog.mjs';
+import { archived, assistantEntry, filming, forkNote, history, historyImage, links, liveTabs, models, photoNote, readableArchived, readableChild, routines, search, sessionDetails, sessionFiles, settledStep, shortenTabURL, stepDetail } from './catalog.mjs';
+import { filmed, running, start } from './video.mjs';
 import { homedir } from 'node:os';
 import { basename, join } from 'node:path';
 
@@ -11,6 +12,7 @@ const executable = process.env.FARSIDE_ASIDE
   || ['.local/bin/aside', '.aside/bin/aside'].map(p => join(home, p)).find(p => existsSync(p)) || join(home, '.local/bin/aside');
 const sessionID = /^[A-Za-z0-9_][A-Za-z0-9_-]{0,127}$/;
 const providerID = /^[A-Za-z0-9_][A-Za-z0-9_.:-]{0,127}$/;
+const targetID = /^[A-Za-z0-9_-]{1,128}$/;
 const modelID = /^[A-Za-z0-9_][A-Za-z0-9_./:@+-]{0,255}$/;
 // Choices from the CLI's own `--effort` and `--speed` options (MODEL_THINKING_LEVELS + ultrabrowse, speedOptions).
 export const efforts = ['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultrabrowse'];
@@ -31,11 +33,11 @@ function unread(s) {
 
 export class Problem extends Error {}
 
+const env = { HOME: home, PATH: '/usr/bin:/bin:/usr/sbin:/sbin', ASIDE_CLI_UPDATE_CHECK: '0', CI: '1' };
 function cli(args, input = '', timeout = 25_000) {
   return new Promise((resolve, reject) => {
     const child = execFile(executable, ['--host', 'local', ...args], {
-      env: { HOME: home, PATH: '/usr/bin:/bin:/usr/sbin:/sbin', ASIDE_CLI_UPDATE_CHECK: '0', CI: '1' },
-      timeout, maxBuffer: 12 * 1024 * 1024
+      env, timeout, maxBuffer: 12 * 1024 * 1024
     }, (error, stdout, stderr) => {
       let result;
       try { result = JSON.parse(stdout); } catch { /* Never return raw CLI diagnostics. */ }
@@ -74,7 +76,7 @@ export async function accountKey(run = cli) {
 
 // A fixed program: nothing in it comes from the phone.
 // Aside.listTabs already filters by browser mode. Use only the normal account profile.
-const listTabs = 'console.log(JSON.stringify((await listBrowserTabs()).filter(t => !t.incognito && !t.subProfileId).map(({title,url,active}) => ({title,url,active}))))';
+const listTabs = 'console.log(JSON.stringify((await listBrowserTabs()).filter(t => !t.incognito && !t.subProfileId).map(({title,url,active,targetId}) => ({title,url,active,targetId}))))';
 
 function tabReferences(result) {
   for (const part of result.run?.content ?? []) {
@@ -90,7 +92,8 @@ function tabReferences(result) {
       const shortened = shortenTabURL(url);
       if (url.href.length > 4096) continue;
       const title = typeof row.title === 'string' ? row.title.replace(/[\p{Cc}\p{Cf}]/gu, ' ').trim().slice(0, 256) : '';
-      tabs.push({id:String(tabs.length), title:title || url.hostname, url:url.href, active:row.active === true, shortened});
+      tabs.push({id:String(tabs.length), title:title || url.hostname, url:url.href, active:row.active === true, shortened,
+        ...typeof row.targetId === 'string' && targetID.test(row.targetId) && { target:row.targetId }});
     }
     return tabs;
   }
@@ -109,7 +112,7 @@ const pictureScript = tab => `const shoot = async page => {
 await Promise.race([attachBrowserTab(${JSON.stringify(tab)}).then(shoot),
   new Promise((_, give) => setTimeout(() => give(new Error('No answer')), 15000))]);`;
 const MAX_PICTURE = 6 * 1024 * 1024;
-let picturing = false; // one at a time: two at once could undo each other's hiding of secrets
+let picturing; // the picture being taken. One at a time: two at once could undo each other's hiding of secrets.
 
 function browse(url) {
   return new Promise((resolve, reject) => {
@@ -236,33 +239,33 @@ export async function connect(run = cli, expected, base = home, openPage = brows
     if (!rows) throw new Problem('Couldn’t read this session on the Mac. Pull to retry.');
     return phoneHistory(rows, photosRoot, photoOwner(account.identity, id));
   };
-  async function picture(tab) {
-    picturing = true;
-    try {
-      const { run } = await invoke(['repl', ...tab.profile ? ['--profile=' + tab.profile] : [],
-        '--title', 'Farside', '--json', '--file', '-'], pictureScript(tab.id), 28_000);
+  function picture(tab) {
+    return picturing = invoke(['repl', ...tab.profile ? ['--profile=' + tab.profile] : [],
+      '--title', 'Farside', '--json', '--file', '-'], pictureScript(tab.id), 28_000).then(({ run }) => {
       const data = run.content.findLast(part => part.type === 'image').data, bytes = Buffer.from(data, 'base64');
       if (bytes.length <= MAX_PICTURE && bytes.readUInt16BE() === 0xffd8) return data;
-    } catch { /* The tab closed, or its page doesn't answer: the next step tries again. */ } finally { picturing = false; }
+    }).catch(() => { /* The tab closed, or its page doesn't answer: the next step tries again. */ }).finally(() => { picturing = undefined; });
   }
   // Answers at once when the phone has nothing yet (no `after`), else waits for the next step to end. A page can still be
-  // loading when its step ends, so a quiet session gets a new picture at the end of each wait too.
+  // loading when its step ends, so a quiet session gets a new picture at the end of each wait too. While the phone watches one
+  // of these tabs live it needs no picture, only word of the tab Aside moves on to.
   async function tabView(id, wanted, after, gone) {
     for (const end = Date.now() + hold;; await new Promise(next => setTimeout(next, 500))) {
       const tabs = liveTabs(root, id), late = after == null || Date.now() >= end;
       // The last one in use: a subagent's, while the session waits for it.
       const tab = tabs.find(t => t.id === wanted) ?? tabs.findLast(t => t.current) ?? tabs[0];
       const reply = { tabs: tabs.map(({ id, title, url, shortened }) => ({ id, title, url, shortened })), shown: tab?.id };
-      const steps = tab && !picturing ? tab.sessions.map(session => settledStep(root, session)) : [];
+      const film = filmed(), moved = film && tab && tab.id !== film;
+      const steps = tab && !picturing && !running() ? tab.sessions.map(session => settledStep(root, session)) : [];
       const step = steps.every(Boolean) && steps.join();
       if (gone()) return reply;
       if (step && (late || step !== after)) return { ...reply, step, image: await picture(tab) };
-      if (late) return { ...reply, step: after ?? '' };
+      if (late || moved) return { ...reply, step: after ?? '' };
     }
   }
   // started: when the request reached the Mac. The phone gives up after 50 s, and a retry would send a message twice,
   // so a write that would start after 20 s is refused instead.
-  return async ({ action, id, path, prompt, model, limit, confirm, effort, speed, permission, photos }, started = Date.now(), gone = () => false) => {
+  return async ({ action, id, path, prompt, model, limit, confirm, effort, speed, permission, photos }, started = Date.now(), gone = () => false, away = false) => {
     const inTime = () => {
       if (Date.now() - started > 20_000) throw new Problem('Aside is slow right now. Nothing was sent; try again.');
     };
@@ -276,6 +279,15 @@ export async function connect(run = cli, expected, base = home, openPage = brows
         .map(({name, description}) => ({name, description:typeof description === 'string' ? description.slice(0, 1024) : ''}));
     }
     if (action === 'tabs') return tabReferences(await invoke(['repl','--json','--file','-'], listTabs));
+    if (action === 'videoStart') { // path: the tab. id: its session, or none for any tab that `tabs` lists.
+      const known = typeof path === 'string' && targetID.test(path);
+      if (known && filming(root, path, new Map()).handedOff) throw new Problem('Aside is waiting for you in this tab on your Mac.');
+      const tab = known && (id == null ? { id: path, listed: true } : liveTabs(root, id).find(t => t.id === path));
+      if (!tab) throw new Problem('This tab is no longer open on your Mac.');
+      if (gone()) return {}; // the viewer closed meanwhile: nobody would watch
+      return { key: start(root, tab, away, () => spawn(executable, ['--host', 'local', '--account', 'u' + account.id, 'mcp',
+        ...tab.profile ? ['--profile=' + tab.profile] : []], { env, stdio: ['pipe', 'pipe', 'ignore'] }), picturing) };
+    }
     if (action === 'open') {
       const url = typeof prompt === 'string' && Buffer.byteLength(prompt) <= 8192 &&
         /^https:\/\//i.test(prompt) && !/[\s\p{Cc}\p{Cf}\\]/u.test(prompt) && URL.parse(prompt);
