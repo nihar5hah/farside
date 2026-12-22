@@ -12,7 +12,8 @@
 // Ed25519 over those bytes}), checks it with the app's public key, and uploads to updates/<user id>/ in Farside's
 // private bucket (supabase/migrations/*_update_channel.sql): the IPA first (never over an existing one: a version is
 // published once), then update.json, so the phone never sees a manifest whose file is missing. Then it removes older
-// IPAs but the newest one. --dry-run does all of it but the uploads and leaves the files in the folder it prints.
+// IPAs but the newest one. Before the uploads it updates this Mac's helper (Update.command). --dry-run does all of it
+// but the helper and the uploads, and leaves the files in the folder it prints.
 // The service key comes from the Supabase CLI (supabase login) into memory only: never printed, written or passed in
 // an argument. The signing key goes from the Keychain to this process the same way.
 import { execFileSync, spawnSync } from 'node:child_process';
@@ -206,6 +207,10 @@ async function release(version, notes, dry) {
   if (JSON.stringify(signed) !== JSON.stringify(manifest(info, readFileSync(ipa), version, m.notes))) throw new Error('update.json does not match the IPA.');
   console.log(`update.json is signed and matches ${basename(ipa)}: ${JSON.stringify(signed)}`);
   if (dry) return console.log(`Dry run: nothing uploaded. Files: ${out}`);
+  // Update on iPhone replaces only the app, so this Mac's helper moves to the same version here. Helper first: it
+  // serves older apps too, but a new app may need the new helper.
+  if (existsSync(join(dir, 'bridge.mjs')) && spawnSync('/bin/zsh', [join(repo, 'Mac/Update.command')], { stdio: ['ignore', 'inherit', 'inherit'] }).status !== 0)
+    throw new Error('The Mac helper did not update, so nothing is published. Run Mac/Update.command to see why.');
   await publish(ipa, envelope, user.userId, key);
   rmSync(out, { recursive: true, force: true });
 }

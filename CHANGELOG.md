@@ -13,7 +13,7 @@
   - A session forked from a private one never shows the private text.
   - The app switcher hides full-screen views and sheets too, not only the session list and conversation.
   - Copy Details stays on the phone, and previewed files are readable only while it is unlocked.
-- Farside App shows Update on iPhone only when you set up an update channel.
+- Farside App shows Update on iPhone only when you set up an update channel, and then hides Update from Mac. Publishing an update also updates the Mac helper.
 - The README says exactly what the helper answers on, what a paired phone can do and which servers Re-sign on iPhone contacts.
 
 ## 1.3.1

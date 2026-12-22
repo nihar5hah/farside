@@ -43,6 +43,7 @@ struct AppUpdates: View {
                     // The flow that needs no Mac: the phone downloads the update the Mac published, re-signs it with
                     // your Apple ID and installs it, anywhere with internet. Shown even when the Mac can't be reached.
                     Section {
+                        LabeledContent("Installed", value: Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "–")
                         if let m = cloud.available {
                             LabeledContent("Available") { Text("\(m.version) · \(m.notes)").multilineTextAlignment(.trailing) }
                             Button { Task { await cloud.installAvailable() } } label: {
@@ -82,7 +83,8 @@ struct AppUpdates: View {
                          ? "Run AutoRenew.command in the Farside folder on your Mac. It renews Farside before the 7-day signing ends."
                          : "Your Mac renews Farside over Wi-Fi while it is awake and the iPhone is on the same network.")
                 }
-                if let status {
+                // Only without Update on iPhone: the Mac knows just the version it installed itself.
+                if !cloud.hasSession, let status {
                     Section("Version") {
                         if let installed = status.installed {
                             LabeledContent("Installed") { Text("\(installed.subject) · \(Text(installed.commit).monospaced())").multilineTextAlignment(.trailing) }
