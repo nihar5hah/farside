@@ -579,6 +579,12 @@ test('connections are kept on private networks (any Wi-Fi, hotspot, Tailscale) a
   assert.ok(!allowedLocal('192.168.1.20', ['100.101.102.103']));
 });
 
+// Without it iOS refuses the self-signed certificate on 100.64-127.x, and the app says "Can't reach the paired Mac".
+test('the app may reach the helper on Tailscale addresses', () => {
+  const app = JSON.parse(execFileSync('/usr/bin/plutil', ['-convert','json','-o','-','iOS/Info.plist'], { encoding:'utf8' }));
+  assert.deepEqual(app.NSAppTransportSecurity, { NSExceptionDomains:{ '100.64.0.0/10':{ NSExceptionAllowsInsecureHTTPLoads:true } } });
+});
+
 test('connections that never send a request cannot keep a closing helper alive or take every slot', async t => {
   const dir = mkdtempSync(join(tmpdir(),'sidecar-silent-'));
   t.after(() => rmSync(dir,{recursive:true}));

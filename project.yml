@@ -5,7 +5,7 @@ settings:
   base:
     SWIFT_VERSION: "5.0"
     GENERATE_INFOPLIST_FILE: YES
-    MARKETING_VERSION: 1.3.2
+    MARKETING_VERSION: 1.3.3
     CURRENT_PROJECT_VERSION: 1
     CODE_SIGN_STYLE: Automatic
     INFOPLIST_KEY_NSLocalNetworkUsageDescription: Connect your iPhone directly to your Mac to manage chats.
@@ -28,6 +28,12 @@ targets:
         LSApplicationQueriesSchemes: [localdevvpn]
         # Finds the Mac on any shared Wi-Fi or the Personal Hotspot: launchd advertises it (Mac/setup.mjs).
         NSBonjourServices: [_farside._tcp]
+        # iOS 17+ refuses the helper's self-signed certificate on Tailscale addresses (not on Wi-Fi ones) unless the app
+        # lists them. iOS/API.swift still uses only HTTPS and checks the pinned certificate.
+        NSAppTransportSecurity:
+          NSExceptionDomains:
+            100.64.0.0/10:
+              NSExceptionAllowsInsecureHTTPLoads: true
     settings:
       base:
         # Unique per Apple team (a bundle ID belongs to one team). AutoRenew.command passes the one it saved.

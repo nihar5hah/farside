@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.3.3
+
+- Farside now reaches the Mac over Tailscale. iOS refused the Mac's certificate on Tailscale addresses, so away from the Mac's Wi-Fi the app only said "Can't reach the paired Mac". It still checks for your Mac's exact certificate.
+
 ## 1.3.2
 
 - Live view: while a session runs, the conversation shows the web page Aside has open, with a new picture after each step. Tap it to zoom, switch between the session's tabs or open the page on the phone.

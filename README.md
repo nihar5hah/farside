@@ -219,7 +219,7 @@ Optional. The iPhone renews and updates Farside itself with your free Apple ID, 
 **Re-sign on iPhone:** Farside App → **Re-sign on iPhone**. Sign in with your Apple ID and answer the 2FA prompt. **Remember** is on by default and keeps the password in this iPhone's Keychain; turn it off to type it each time. LocalDevVPN switches on, and Farside reinstalls with 7 more days. Your data stays.
 
 **Update on iPhone:**
-1. On the Mac, commit the change and publish it: `node Mac/release.mjs 1.3.2 --notes "What changed"`. This updates the Mac helper too.
+1. On the Mac, commit the change and publish it: `node Mac/release.mjs 1.3.3 --notes "What changed"`. This updates the Mac helper too.
 2. On the iPhone: tap **Farside x.y is ready** on the home screen (or Farside App → **Check for Update**), then **Update on iPhone**. Farside downloads the signed update, checks it, then re-signs and installs it.
 
 Farside picks up its update session by itself the first time it reaches your Mac after pairing, with no tap. After that it works anywhere: it checks for a new build when it opens (at most once an hour), shows **Farside x.y is ready** on the home screen, and the iPhone refreshes its session itself.
