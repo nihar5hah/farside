@@ -1,3 +1,4 @@
+import os
 import Foundation
 import CryptoKit
 import Security
@@ -205,6 +206,16 @@ private final class Pin: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
 // A found address (Bonjour or hotspot) that last reached the Mac, tried first next time. In memory only.
 private enum Hotspot { nonisolated(unsafe) static var last: String? }
 
+// Connect from anywhere (iOS/Remote.swift): a port on this iPhone that leads to the Mac through iroh, or nil while it is
+// off. The same certificate and token are checked there as on Wi-Fi.
+enum Tunnel {
+    nonisolated(unsafe) static var port: (@Sendable () async -> Int?)?
+    nonisolated(unsafe) static var restart: (@Sendable (_ port: Int) async -> Void)?   // unless it already runs on another port
+    nonisolated(unsafe) static var used = false   // the last request went through it
+    // Messages and uploads under way in it. A restart would cut them off, and then nobody knows whether they arrived.
+    static let sending = OSAllocatedUnfairLock(initialState: 0)
+}
+
 // Finds the paired Mac on whatever network both are on. launchd advertises _farside._tcp (Mac/setup.mjs), and this
 // resolves each result to an IPv4 address. Only addresses: the certificate pin still decides which device is the Mac.
 enum Discovery {
@@ -365,15 +376,24 @@ struct API: Codable, Sendable {
         struct Queued: Decodable { let queued: Bool }
         let _: Queued = try await send("updateApp")
     }
+    /// Turns Connect from Anywhere on with this phone's public key, or off without one. Returns the Mac's public key.
+    func remote(_ key: String?) async throws -> String? {
+        struct Reply: Decodable { let mac: String? }
+        let reply: Reply = try await send("remote", path: key)
+        return reply.mac
+    }
     /// Update on iPhone's session (AppUpdate.connect). A write action, so it carries a nonce.
     func cloudSession() async throws -> CloudSession { try await send("cloudSession") }
     func act(_ action: String, id: String?, prompt: String?, model: ModelChoice?,
-             effort: String? = nil, speed: String? = nil, permission: String? = nil, photos: [Data] = []) async throws -> Receipt {
-        if !photos.isEmpty && !["new", "resume"].contains(action) {
+             effort: String? = nil, speed: String? = nil, permission: String? = nil, photos: [Data] = [], path: String? = nil) async throws -> Receipt {
+        if !photos.isEmpty && Self.photoVerbs[action] == nil {
             throw ConnectionError("Wait for the current turn to finish before sending photos.")
         }
-        return try await send(action, id: id, prompt: prompt, model: model, effort: effort, speed: speed, permission: permission, photos: photos)
+        return try await send(action, id: id, prompt: prompt, path: path, model: model, effort: effort, speed: speed, permission: permission, photos: photos)
     }
+
+    // Distinct actions prevent an older Mac helper from silently sending just the caption.
+    private static let photoVerbs = ["new": "photoNew", "resume": "photoResume", "fork": "photoFork"]
 
     private struct Payload: Encodable {
         let action: String
@@ -391,8 +411,7 @@ struct API: Codable, Sendable {
                                      prompt: String? = nil, path: String? = nil, model: ModelChoice? = nil,
                                      effort: String? = nil, speed: String? = nil, permission: String? = nil, limit: Int? = nil,
                                      confirm: Bool? = nil, photos: [Data] = []) async throws -> T {
-        // Distinct actions prevent an older Mac helper from silently sending just the caption.
-        let verb = photos.isEmpty ? action : (action == "new" ? "photoNew" : "photoResume")
+        let verb = photos.isEmpty ? action : Self.photoVerbs[action] ?? action
         let encoder = JSONEncoder()
         encoder.outputFormatting = .withoutEscapingSlashes
         let body = try encoder.encode(Payload(action: verb, id: id, prompt: prompt, path: path, model: model,
@@ -410,16 +429,23 @@ struct API: Codable, Sendable {
                       "outputs", "file", "image", "links", "tabView", "routines", "memory", "archived", "search", "stepDetail"].contains(action)
         // Only race read-only probes. A pairing code or chat command is submitted once.
         // Returns nil when no address answered, so nothing was sent and another set of addresses may be tried.
-        func attempt(_ candidates: [String]) async throws -> T? {
-            try await withThrowingTaskGroup(of: URL?.self) { routes in
+        func attempt(_ candidates: [String], tunnel: Bool = false) async throws -> T? {
+            let direct = OSAllocatedUnfairLock(initialState: false) // the Mac answered without the tunnel
+            return try await withThrowingTaskGroup(of: URL?.self) { routes in
             defer { routes.cancelAll() }
-            for host in candidates {
-                guard let url = URL(string: "https://\(host):\(port)/") else { continue }
+            for host in candidates + (tunnel ? [nil] : []) {
                 routes.addTask {
+                    var port: Int? = port
+                    if host == nil {
+                        // A head start for the direct addresses: Wi-Fi is faster and needs no relay.
+                        try await Task.sleep(for: .seconds(Tunnel.used ? 0.15 : 1.5))
+                        port = direct.withLock { $0 } ? nil : await Tunnel.port?()
+                    }
+                    guard let port, let url = URL(string: "https://\(host ?? "127.0.0.1"):\(port)/") else { return nil }
                     // Always probe, even with one address: a Mac that can't be reached then fails in 5 s, not 45 s.
                     // The shared session keeps the connection, so the real request right after costs no new handshake.
                     var check = request(url.appendingPathComponent("ready"), body: Data("{}".utf8))
-                    check.timeoutInterval = pairing ? 8 : 5
+                    check.timeoutInterval = pairing ? 8 : host == nil ? 12 : 5
                     do {
                         // A kept connection can be one the helper closed as it went idle: try a fresh one once.
                         let response: URLResponse
@@ -429,10 +455,13 @@ struct API: Codable, Sendable {
                         if status == 401 {
                             throw ConnectionError("Pairing expired. Run Pair.command on the Mac and scan a new code.")
                         }
+                        if status == 204, host != nil { direct.withLock { $0 = true } }
                         return status == 204 ? url : nil
                     } catch let error as ConnectionError { throw error }
                     catch {
                         try Task.checkCancellation()
+                        // Stuck, for example after a change of network, or only slow behind an upload.
+                        if host == nil, Tunnel.sending.withLock({ $0 }) == 0 { await Tunnel.restart?(port) }
                         return nil
                     }
                 }
@@ -442,11 +471,15 @@ struct API: Codable, Sendable {
                 guard let base else { continue }
                 var req = request(base.appendingPathComponent(pairing ? "pair" : "chat"), body: body)
                 if !photos.isEmpty { req.setValue("1", forHTTPHeaderField: "X-Farside-Photos") }
+                let sending = write && base.port != port ? 1 : 0
+                Tunnel.sending.withLock { $0 += sending }
+                defer { Tunnel.sending.withLock { $0 -= sending } }
                 do {
                     let (data, response) = try await session.data(for: req)
                     switch (response as? HTTPURLResponse)?.statusCode {
                     case 200:
-                        if let host = base.host, !hosts.contains(host) { Hotspot.last = host }
+                        Tunnel.used = base.port != port
+                        if !Tunnel.used, let host = base.host, !hosts.contains(host) { Hotspot.last = host }
                         return try JSONDecoder().decode(T.self, from: data)
                     case 401: throw ConnectionError("Pairing expired. Run Pair.command on the Mac and scan a new code.")
                     case 413: throw ConnectionError("Photos are too large or the Mac helper needs an update.")
@@ -473,7 +506,7 @@ struct API: Codable, Sendable {
         let remembered = Hotspot.last.map { [$0] } ?? []
         let began = Date.now
         var tried = remembered + hosts.filter { !remembered.contains($0) }
-        if let reply = try await attempt(tried) { return reply }
+        if let reply = try await attempt(tried, tunnel: !pairing) { return reply }
         try Task.checkCancellation()
         if !pairing {
             let found = await Discovery.macs()
@@ -490,7 +523,9 @@ struct API: Codable, Sendable {
         if pairing {
             throw ConnectionError("Couldn’t reach your Mac. Keep it awake and retry on the same Wi-Fi, or connect both devices to Tailscale.")
         }
-        throw ConnectionError("Can’t reach the paired Mac. Check Wi-Fi, your VPN or your Personal Hotspot, and keep the Mac awake.")
+        throw ConnectionError(await Tunnel.port?() == nil
+            ? "Can’t reach the paired Mac. Check Wi-Fi, your VPN or your Personal Hotspot, and keep the Mac awake. For mobile data, turn on Connect from Anywhere (••• → Farside App) while you’re on your Mac’s Wi-Fi."
+            : "Can’t reach the paired Mac. Check that this iPhone and the Mac are online, and keep the Mac awake.")
     }
 
     // One session per paired Mac, so requests reuse its TLS connection instead of a new handshake each time.
@@ -503,8 +538,8 @@ struct API: Codable, Sendable {
             config.urlCache = nil
             config.urlCredentialStorage = nil
             config.httpCookieStorage = nil
-            // Up to 120 s for a slow photo upload (the Mac's own limit), then Aside's 20 s and the reply.
-            config.timeoutIntervalForResource = pairing ? 12 : 160
+            // Up to 300 s for a slow photo upload (the Mac's own limit), then Aside's 20 s and the reply.
+            config.timeoutIntervalForResource = pairing ? 12 : 340
             // iOS can suspend a first LAN request while the user grants Local Network access.
             config.waitsForConnectivity = pairing
             return URLSession(configuration: config, delegate: Pin(pin), delegateQueue: nil)
@@ -605,7 +640,7 @@ private actor Samples {
     }
 
     func response<T: Decodable>(_ action: String, id: String?, prompt: String?, path: String?, model: ModelChoice?, photos: [Data]) throws -> T {
-        let key = id ?? UUID().uuidString
+        let key = action == "fork" ? UUID().uuidString : id ?? UUID().uuidString
         let data: Data
         switch action {
         case "savesChats": data = Data("true".utf8)
@@ -691,6 +726,7 @@ private actor Samples {
             data = try JSONEncoder().encode(path == "c8"
                 ? StepDetail(diff: "@@ -1,2 +1,3 @@\n # Trains\n-6:05 Kyoto\n+5:39 Kyoto (reserved)\n+5:52 Kyoto", title: "summary.md")
                 : StepDetail(output: "python3 compare.py\nTraceback (most recent call last):\n  KeyError: 'platform'", title: "Ran", exitCode: 1))
+        case "remote": throw ConnectionError("Pair with your Mac first. Sample mode has no Mac.")
         case "cloudSession": throw ConnectionError("Sample mode has no update server. Pair with your Mac to check for updates.")
         case "delete", "archive":
             chats.removeAll { $0.id == key }
@@ -711,13 +747,15 @@ private actor Samples {
             data = try JSONEncoder().encode(["data": image])
         case "models": data = try JSONEncoder().encode([ModelChoice(provider: "sample", id: "example", name: "Example model")])
         default:
-            if action == "new" {
-                chats.insert(Chat(id: key, title: prompt ?? "New", status: "idle", updatedAt: Date.now.ISO8601Format(), provider:model?.provider, modelID:model?.id), at: 0)
+            if action == "new" || action == "fork" {
+                let source = chats.first { action == "fork" && $0.id == id }
+                chats.insert(Chat(id: key, title: prompt ?? "New", status: "idle", updatedAt: Date.now.ISO8601Format(), provider:model?.provider, modelID:model?.id,
+                                  branchedFrom: source.map { .init(id: $0.id, title: $0.title) }), at: 0)
             }
             if action == "stop", let i = chats.firstIndex(where: { $0.id == key }) {
                 chats[i] = Chat(id: key, title: chats[i].title, status: "interrupted", updatedAt: Date.now.ISO8601Format())
             }
-            let answer = ["new","resume"].contains(action) ? "Sample reply. Nothing was sent to your Mac." : nil
+            let answer = ["new","fork","resume"].contains(action) ? "Sample reply. Nothing was sent to your Mac." : nil
             if let prompt {
                 let paths = photos.map { image in
                     let path = UUID().uuidString

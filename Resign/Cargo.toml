@@ -12,6 +12,7 @@ publish = false
 crate-type = ["staticlib", "lib"] # lib: for the Mac tools in src/bin
 
 [dependencies]
+farside-tunnel = { path = "Tunnel" } # Connect from Anywhere: an app can link only one Rust static library
 isideload = { git = "https://github.com/nab138/isideload", rev = "d424b17", default-features = false, features = ["install", "tokio-mt", "fs-storage"] }
 # Same versions isideload resolves to, so nothing is duplicated.
 idevice = { version = "0.1.68", default-features = false, features = ["tcp", "ring", "remote_pairing", "rsd", "tunnel_tcp_stack"] }

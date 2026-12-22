@@ -13,6 +13,7 @@
 		3BEC3A29853BB4FA45080CFC /* AppUpdates.swift in Sources */ = {isa = PBXBuildFile; fileRef = 119D0922710E72E42CEA1723 /* AppUpdates.swift */; };
 		3E5A08799C57A6CC2993027E /* SessionPhotos.swift in Sources */ = {isa = PBXBuildFile; fileRef = CA5CDFDDBCD02848064272D5 /* SessionPhotos.swift */; };
 		64B1841E78AF6A9480E731DE /* PhoneResign.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1A65480E569ED1071532475C /* PhoneResign.swift */; };
+		812C3AFEE843DD5CB3EE8D6D /* Remote.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2E5B5A4B25C9B5D4CDF99E44 /* Remote.swift */; };
 		960D2DAD396829A271F10FD6 /* MacTabs.swift in Sources */ = {isa = PBXBuildFile; fileRef = 68DC9B793AE5444718D81094 /* MacTabs.swift */; };
 		BD05ECF3611559904B770880 /* Chats.swift in Sources */ = {isa = PBXBuildFile; fileRef = BCD4CD823853AD4685D794B4 /* Chats.swift */; };
 		CBAF2A47349EAE96564B3CFE /* API.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7AFFC3A438B8559FC962F631 /* API.swift */; };
@@ -26,6 +27,7 @@
 		1A65480E569ED1071532475C /* PhoneResign.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhoneResign.swift; sourceTree = "<group>"; };
 		1AC0E4401FEDF4D1E7F50F84 /* Extras.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Extras.swift; sourceTree = "<group>"; };
 		2D0E2DA878ADD770419674E7 /* Farside.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = Farside.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		2E5B5A4B25C9B5D4CDF99E44 /* Remote.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Remote.swift; sourceTree = "<group>"; };
 		68DC9B793AE5444718D81094 /* MacTabs.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacTabs.swift; sourceTree = "<group>"; };
 		6B6459B2EB162D20B403F714 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		7AFFC3A438B8559FC962F631 /* API.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = API.swift; sourceTree = "<group>"; };
@@ -54,6 +56,7 @@
 				68DC9B793AE5444718D81094 /* MacTabs.swift */,
 				E5620B5EA0A44251338FA69D /* Markdown.swift */,
 				1A65480E569ED1071532475C /* PhoneResign.swift */,
+				2E5B5A4B25C9B5D4CDF99E44 /* Remote.swift */,
 				CA5CDFDDBCD02848064272D5 /* SessionPhotos.swift */,
 			);
 			path = iOS;
@@ -159,7 +162,7 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 			shellPath = /bin/sh;
-			shellScript = "[ \"$PLATFORM_NAME\" = iphoneos ] || exit 0\ncd \"$SRCROOT/Resign\" || exit 1\nlib=target/aarch64-apple-ios/release/libfarside_resign.a\n# Rust is optional: without it, link a stub, and only Re-sign on iPhone and Update on iPhone are missing.\nif ! [ -x \"$HOME/.cargo/bin/cargo\" ]; then\n  echo \"warning: Rust isn't installed, so this build leaves out Re-sign on iPhone and Update on iPhone.\"\n  mkdir -p \"${lib%/*}\" && rm -f \"$lib\" &&\n    xcrun -sdk iphoneos clang -target arm64-apple-ios18.0 -c stub.c -o \"${lib%/*}/stub.o\" &&\n    xcrun libtool -static -o \"$lib\" \"${lib%/*}/stub.o\"\n  exit\nfi\nexec env -i HOME=\"$HOME\" PATH=/usr/bin:/bin:/usr/sbin:/sbin \"$HOME/.cargo/bin/cargo\" build --release --locked --lib --target aarch64-apple-ios\n";
+			shellScript = "[ \"$PLATFORM_NAME\" = iphoneos ] || exit 0\ncd \"$SRCROOT/Resign\" || exit 1\nlib=target/aarch64-apple-ios/release/libfarside_resign.a\n# Rust is optional: without it, link a stub, and only Connect from Anywhere, Re-sign on iPhone and Update on iPhone are missing.\nif ! [ -x \"$HOME/.cargo/bin/cargo\" ]; then\n  echo \"warning: Rust isn't installed, so this build leaves out Connect from Anywhere, Re-sign on iPhone and Update on iPhone.\"\n  mkdir -p \"${lib%/*}\" && rm -f \"$lib\" &&\n    xcrun -sdk iphoneos clang -target arm64-apple-ios18.0 -c stub.c -o \"${lib%/*}/stub.o\" &&\n    xcrun libtool -static -o \"$lib\" \"${lib%/*}/stub.o\"\n  exit\nfi\nexec env -i HOME=\"$HOME\" PATH=/usr/bin:/bin:/usr/sbin:/sbin \"$HOME/.cargo/bin/cargo\" build --release --locked --lib --target aarch64-apple-ios\n";
 		};
 /* End PBXShellScriptBuildPhase section */
 
@@ -178,6 +181,7 @@
 				960D2DAD396829A271F10FD6 /* MacTabs.swift in Sources */,
 				EABFD809D91BD04DB8341456 /* Markdown.swift in Sources */,
 				64B1841E78AF6A9480E731DE /* PhoneResign.swift in Sources */,
+				812C3AFEE843DD5CB3EE8D6D /* Remote.swift in Sources */,
 				3E5A08799C57A6CC2993027E /* SessionPhotos.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -240,7 +244,7 @@
 				GCC_WARN_UNUSED_VARIABLE = YES;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "Connect your iPhone directly to your Mac to manage chats.";
-				MARKETING_VERSION = 1.3.3;
+				MARKETING_VERSION = 1.4;
 				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
 				MTL_FAST_MATH = YES;
 				ONLY_ACTIVE_ARCH = YES;
@@ -301,7 +305,7 @@
 				GCC_WARN_UNUSED_VARIABLE = YES;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "Connect your iPhone directly to your Mac to manage chats.";
-				MARKETING_VERSION = 1.3.3;
+				MARKETING_VERSION = 1.4;
 				MTL_ENABLE_DEBUG_INFO = NO;
 				MTL_FAST_MATH = YES;
 				PRODUCT_NAME = "$(TARGET_NAME)";
@@ -329,7 +333,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				"OTHER_LDFLAGS[sdk=iphoneos*]" = "$(inherited) $(SRCROOT)/Resign/target/aarch64-apple-ios/release/libfarside_resign.a -framework Security -framework CoreFoundation";
+				"OTHER_LDFLAGS[sdk=iphoneos*]" = "$(inherited) $(SRCROOT)/Resign/target/aarch64-apple-ios/release/libfarside_resign.a -framework Security -framework CoreFoundation -framework SystemConfiguration -framework Network -lresolv";
 				PRODUCT_BUNDLE_IDENTIFIER = "farside.$(DEVELOPMENT_TEAM:default=preview:lower)";
 				SDKROOT = iphoneos;
 				SWIFT_OBJC_BRIDGING_HEADER = Resign/include/farside_resign.h;
@@ -354,7 +358,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				"OTHER_LDFLAGS[sdk=iphoneos*]" = "$(inherited) $(SRCROOT)/Resign/target/aarch64-apple-ios/release/libfarside_resign.a -framework Security -framework CoreFoundation";
+				"OTHER_LDFLAGS[sdk=iphoneos*]" = "$(inherited) $(SRCROOT)/Resign/target/aarch64-apple-ios/release/libfarside_resign.a -framework Security -framework CoreFoundation -framework SystemConfiguration -framework Network -lresolv";
 				PRODUCT_BUNDLE_IDENTIFIER = "farside.$(DEVELOPMENT_TEAM:default=preview:lower)";
 				SDKROOT = iphoneos;
 				SWIFT_OBJC_BRIDGING_HEADER = Resign/include/farside_resign.h;

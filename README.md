@@ -24,7 +24,7 @@ A free, open-source iPhone app for the <a href="https://aside.com">Aside</a> bro
 
 Farside puts Aside Browser on your iPhone. Your sessions from Aside's side panel are your conversations: read them with every prompt you sent, watch a run step by step, ask Aside something new, and steer, queue or stop a running session from your phone. Your Mac does the work; the phone is a remote control.
 
-- **No cloud relay.** Your sessions go straight between the phone and your own Mac, over your Wi-Fi, your iPhone's hotspot or a private VPN such as Tailscale. Only the optional [Re-sign and Update on iPhone](#re-sign-and-update-on-the-iphone-no-mac-needed) contact other servers.
+- **Straight to your own Mac.** Your sessions go between the phone and your Mac, over your Wi-Fi, your iPhone's hotspot or a private VPN such as Tailscale. For mobile data without a VPN, turn on [Connect from Anywhere](#connect-from-anywhere): it connects directly when it can, else through a free relay that can't read anything. Only that and the optional [Re-sign and Update on iPhone](#re-sign-and-update-on-the-iphone-no-mac-needed) contact other servers.
 - **No Aside plan and no Apple Developer membership.** A free Apple ID signs the app, and your Mac renews it every few days by itself.
 - **Read-only on Aside's files.** Farside uses the `aside` CLI and reads Aside's local files read-only. It never works around Aside's sign-in.
 
@@ -68,6 +68,8 @@ open farside/Farside.xcodeproj farside/Mac
 
 The helper starts when something connects to it and stops after 12 seconds of quiet, so it costs nothing while you're away.
 
+With [Connect from Anywhere](#connect-from-anywhere) on, the same HTTPS connection can also travel inside an encrypted iroh connection when no private address answers: phone → internet (directly, or through a relay) → `SidecarTunnel` on the Mac → the helper.
+
 ## Features
 
 **Sessions** (the home screen)
@@ -76,13 +78,14 @@ The helper starts when something connects to it and stops after 12 seconds of qu
 - Filter by **Needs you**, **Running**, **Unread**, **Failed**, **Pinned** or **Temporary**, or by project. Search matches titles on the phone and the latest prompt and reply on the Mac.
 - **Up next** shows the next scheduled routine.
 - Tap **New session** (top right) and ask Aside anything. Choose the model, thinking effort, speed and permission (**Guard** asks before sensitive actions; **Full access** never asks, and Farside confirms it first). **Search** mode opens a web search or an address in Aside on the Mac instead.
-- Long-press a session to copy its title or ID, archive it or delete it. Home menu → **Archived** lists archived sessions; open them read-only or delete them.
+- Long-press a session to copy its title or ID, fork it, archive it or delete it. Home menu → **Archived** lists archived sessions; open them read-only or delete them.
 - The app icon counts unread sessions. Farside has no notifications while it is closed: a free Apple ID can't use Apple's push service.
 
 **Conversation**
 - Every prompt you sent and every reply, up to the latest 1,000 messages. Routine runs and other child sessions open read-only.
 - **Started** and **Ended** show the turn times recorded by Aside, in the iPhone’s local time. Older sessions can lack these times.
 - Tap **Copy** below a reply to copy its text, including Markdown. The copy stays on the phone and expires after two minutes.
+- Tap **Fork** below a reply to start a new session that continues from that point, with the model you choose. The session menu forks the whole session. Aside gets the last messages (up to 20, or 24 KB of text) as background, not the files, tool results or open tabs. The original stays as it is.
 - Opening a session or returning from the background takes you to the newest message. Scroll up to read earlier messages. Tap **Latest** to return, or **New messages** if a reply arrived while you were reading.
 - Long-press a prompt and select **Add to draft** to edit its text and send it again. This keeps your existing draft and does not resend attachments.
 - The conversation starts with the latest 32 messages. Tap **Load earlier messages** above them to see more. **Find in session** searches all messages fetched from the Mac, including earlier pages.
@@ -128,7 +131,7 @@ Aside allows these only from its own apps, so Farside shows them but cannot chan
 | Run, pause or edit a routine | Use Aside on the Mac. |
 | Rename, pin, mark as read or unarchive a session | Use Aside on the Mac. |
 | Edit, reorder or remove queued messages | Use Aside on the Mac. Farside shows the queue. |
-| Branch a session or edit an earlier message | Use Aside on the Mac. |
+| Branch a session with its tool results and tabs, or edit an earlier message | Use Aside on the Mac. **Fork** on the phone carries over only the text. |
 | Follow up on a routine run | Read it on the phone. Follow up in the routine's session in Aside on the Mac. |
 
 Farside never works around Aside's sign-in. It uses only the `aside` CLI and read-only access to Aside's local files.
@@ -140,8 +143,8 @@ Farside never works around Aside's sign-in. It uses only the `aside` CLI and rea
 - Node.js 22.13 or newer, with `node:sqlite`, from Homebrew (`brew install node`, or `node@22`). The `.command` files look for Homebrew's Node, not nvm's.
 - Xcode 26 or newer with the iOS platform, and your Apple ID added in Xcode → Settings → Accounts. A free Apple ID works. AutoRenew uses the team Xcode last selected; if it can't find one, open `Farside.xcodeproj` once and choose your **Personal Team** under Signing & Capabilities, or set `FARSIDE_TEAM` to the 10-character team ID shown there.
 - XcodeGen (`brew install xcodegen`) if you change `project.yml`.
-- Optional: Rust from [rustup](https://rustup.rs) with the iOS target (`rustup target add aarch64-apple-ios`), only for [Re-sign and Update on iPhone](#re-sign-and-update-on-the-iphone-no-mac-needed). The build looks for `~/.cargo/bin/cargo` and leaves those two out without it. Homebrew's Rust won't do.
-- An iPhone with iOS 18 or newer. It finds the Mac by itself on any Wi-Fi they share (Bonjour) and when the Mac uses the iPhone’s Personal Hotspot. Anywhere else, it reaches the Mac through Tailscale.
+- Optional: Rust from [rustup](https://rustup.rs) with the iOS target (`rustup target add aarch64-apple-ios`), only for [Connect from Anywhere](#connect-from-anywhere) and [Re-sign and Update on iPhone](#re-sign-and-update-on-the-iphone-no-mac-needed). The build looks for `~/.cargo/bin/cargo` and leaves those out without it. Homebrew's Rust won't do.
+- An iPhone with iOS 18 or newer. It finds the Mac by itself on any Wi-Fi they share (Bonjour) and when the Mac uses the iPhone’s Personal Hotspot. Anywhere else, it reaches the Mac with Connect from Anywhere or Tailscale.
 
 ## Set up
 
@@ -153,9 +156,20 @@ Farside never works around Aside's sign-in. It uses only the `aside` CLI and rea
 6. On the iPhone, open Settings → General → VPN & Device Management and trust your Apple ID. This is needed once.
 7. Double-click `Pair.command`. Open Farside, tap **Scan Mac code**, and scan the code within three minutes. Allow camera and local network access. Farside also asks to send notifications: that is only for the unread count on its icon.
 
-The helper stops again after 12 seconds of no activity. The Mac must be awake: Farside can't reach a sleeping Mac, so keep a laptop plugged in and open if you use it away from home over Tailscale.
+The helper stops again after 12 seconds of no activity. The Mac must be awake: Farside can't reach a sleeping Mac, so keep a laptop plugged in and open if you use it away from home.
 
-The Mac files keep the project's first name, Sidecar: `~/Library/Application Support/SidecarChat/`, the login items `local.sidecar.chat.mac` and `local.sidecar.chat.refresh`, and the `SidecarHost` helper are all Farside.
+The Mac files keep the project's first name, Sidecar: `~/Library/Application Support/SidecarChat/`, the login items `local.sidecar.chat.mac`, `local.sidecar.chat.refresh` and `local.sidecar.chat.remote`, and the `SidecarHost` helper are all Farside.
+
+### Connect from Anywhere
+
+Use Farside on mobile data or any Wi-Fi, with no VPN, no account and no port open on your router.
+
+1. Install Rust (see [Requirements](#requirements)). If Farside was installed without it, run `Update.command`, then `AutoRenew.command` or **Update from Mac**.
+2. With the iPhone on the Mac's network, open home menu → **Farside App** and turn on **Connect from Anywhere**.
+
+The phone still uses your Wi-Fi or Tailscale when the Mac answers there. If not, it finds the Mac through [iroh](https://iroh.computer), an open source peer-to-peer library, and connects to it directly when both networks allow it. If they don't, as on some mobile networks, the encrypted traffic goes through one of iroh's free public relays. Text is quick there, but a relay passes only about 60 KB a second, so pictures take a few seconds. The relays are iroh's to offer: they come with no guarantee and are meant for personal use.
+
+While it is on, a small program (`SidecarTunnel`) keeps running on the Mac. It uses about 20 MB of memory and 5 GB of internet traffic a month. Turn it off with the same switch, from anywhere; turning it on again needs the Mac's network.
 
 ### Which renewal do you need?
 
@@ -249,6 +263,7 @@ To turn off auto-renew: `node Mac/refresh.mjs uninstall`. `Uninstall.command` al
 **What a paired phone can do:** anyone with your unlocked iPhone, or its access token, can read your Aside sessions, see the pages a running session has open, and start new ones, also with **Full access**, which lets Aside act on your Mac without asking. Treat the phone like the Mac. If you lose it, run `Unpair.command`: its access ends at once. Showing a new pairing code doesn't end it; pairing another phone does.
 
 - The helper answers on port 47518 on private networks (`10.x`, `172.16–31.x`, `192.168.x`, the Personal Hotspot’s `172.20.10.x`, Tailscale `100.64–127.x`), and launchd advertises it there as `_farside._tcp`. Public addresses are dropped before TLS starts. Cafe, hotel and office Wi-Fi are private networks too: devices there can see and reach the port, and could keep it busy, but every request needs this iPhone’s 256-bit access token (or, for pairing, the code on your screen) over TLS with the pinned certificate. To stay off shared Wi-Fi, choose only Tailscale in `Install.command`.
+- **Connect from Anywhere** is off until you turn it on. The phone and the Mac then make a key each and exchange the public halves over their existing connection. `SidecarTunnel` accepts only the paired phone's key, passes its bytes to the helper on this Mac and nowhere else, and asks the router for nothing. The certificate check and the access token work as on Wi-Fi, inside iroh's own end-to-end encryption. A relay sees both IP addresses, times and sizes; iroh's public directory lists which relay reaches the Mac's key. Someone who learns that key can find the Mac's network addresses, but can't connect. Pairing and turning it on work only on a private network. `Unpair.command`, pairing another phone and the switch end it within seconds.
 - TLS 1.3 with a self-signed certificate. The phone pins its SHA-256 fingerprint. The private key lives in the Mac Keychain.
 - Pairing uses a one-time code that ends after three minutes. The phone then holds an access token in its Keychain, only on this device. The Mac stores only its hash.
 - Every action that changes something carries a one-time nonce. The helper remembers the last 256, so a replayed recent request does nothing.
@@ -282,27 +297,30 @@ Farside/
 │   ├── aside.mjs         actions, through the aside CLI
 │   ├── catalog.mjs       read-only reads of Aside's SQLite and files
 │   ├── refresh.mjs       auto-renew and update agent
+│   ├── remote.mjs        turns Connect from Anywhere on and off
 │   ├── release.mjs       publish an update for Update on iPhone
 │   ├── setup.mjs         install, pair, update, uninstall
 │   ├── Activation.swift  launchd, Keychain and QR helper (SidecarHost)
 │   └── Browse.swift      opens a URL in Aside (SidecarBrowse)
 ├── Resign/         Rust re-signer for Re-sign on iPhone (isideload), built by Xcode for devices; stub.c without Rust
+│   └── Tunnel/           Connect from Anywhere (iroh): the Mac's SidecarTunnel, and the phone's end
 ├── supabase/       the optional private update channel (bucket and access rules)
 ├── Tests/          node tests, shell checks, Swift client check
 ├── Brand/          logo and artwork masters
 └── project.yml     XcodeGen spec for Farside.xcodeproj
 ```
 
-- Run the tests: `node --test Tests/*.test.mjs`. Also `sh Tests/activation.test.sh` and `sh Tests/brand.test.sh`.
+- Run the tests: `node --test Tests/*.test.mjs`. Also `sh Tests/activation.test.sh`, `sh Tests/brand.test.sh`, and `cargo test --release -- --ignored` in `Resign/Tunnel/` (it goes through iroh's relays).
 - After you change `project.yml`, run `xcodegen generate`.
 - In the iOS Simulator (Debug), the welcome screen has **Preview sample chats**. It uses data that lives only in memory, so you can work on the UI without a Mac connection.
-- Bundle ID: `farside.<your team ID>`, or set `FARSIDE_BUNDLE_ID` before `AutoRenew.command`. Helper files: `~/Library/Application Support/SidecarChat/`. Login agents: `local.sidecar.chat.mac` (helper) and `local.sidecar.chat.refresh` (auto-renew).
+- Simulator builds leave the Rust library out. To try Connect from Anywhere there, run `cargo build --release --lib --target aarch64-apple-ios-sim` in `Resign/Tunnel/`, then build with `SWIFT_ACTIVE_COMPILATION_CONDITIONS="DEBUG TUNNEL"` and `OTHER_LDFLAGS="Resign/Tunnel/target/aarch64-apple-ios-sim/release/libfarside_tunnel.a -framework Security -framework SystemConfiguration -framework Network -lresolv"`.
+- Bundle ID: `farside.<your team ID>`, or set `FARSIDE_BUNDLE_ID` before `AutoRenew.command`. Helper files: `~/Library/Application Support/SidecarChat/`. Login agents: `local.sidecar.chat.mac` (helper), `local.sidecar.chat.refresh` (auto-renew) and `local.sidecar.chat.remote` (Connect from Anywhere).
 
 ## Troubleshooting
 
 | Problem | Fix |
 |---|---|
-| "Can't reach the paired Mac" | Keep the Mac awake and on the same Wi-Fi, or connect Tailscale on both. Then run `Repair.command`. It also picks up a new Wi-Fi address by itself. |
+| "Can't reach the paired Mac" | Keep the Mac awake and on the same Wi-Fi, or turn on [Connect from Anywhere](#connect-from-anywhere) while they share one. Then run `Repair.command`. It also picks up a new Wi-Fi address by itself. |
 | "Your Mac has a new security certificate" | The helper was installed again. Run `Pair.command` and scan the new code. |
 | "Pairing expired" | Run `Pair.command` and scan the new code. |
 | Farside does not open | The signing ended. Unlock the phone near the Mac and run `node Mac/refresh.mjs run --force`. |
@@ -317,5 +335,6 @@ Farside/
 
 - Farside is [MIT licensed](LICENSE).
 - Re-sign on iPhone uses [isideload](https://github.com/nab138/isideload) and [idevice](https://github.com/jkcoxson/idevice), both MIT licensed.
+- Connect from Anywhere uses [iroh](https://github.com/n0-computer/iroh), MIT or Apache 2.0 licensed, and its makers' public relays.
 - The launch video's music is "Nowhere Land" by Kevin MacLeod ([incompetech.com](https://incompetech.com)), licensed under [Creative Commons: By Attribution 4.0](http://creativecommons.org/licenses/by/4.0/).
 - Aside is a product of its own makers. Farside is not affiliated with or endorsed by them.

@@ -1,7 +1,7 @@
 import { execFile } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync, writeFileSync, lstatSync, rmSync, closeSync, constants, fstatSync, openSync, readSync, realpathSync } from 'node:fs';
-import { archived, assistantEntry, history, historyImage, links, liveTabs, models, photoNote, readableArchived, readableChild, routines, search, sessionDetails, sessionFiles, settledStep, shortenTabURL, stepDetail } from './catalog.mjs';
+import { archived, assistantEntry, forkNote, history, historyImage, links, liveTabs, models, photoNote, readableArchived, readableChild, routines, search, sessionDetails, sessionFiles, settledStep, shortenTabURL, stepDetail } from './catalog.mjs';
 import { homedir } from 'node:os';
 import { basename, join } from 'node:path';
 
@@ -175,9 +175,32 @@ function savePhotos(root, photos, prompt) {
   }
 }
 
+// Aside's own Branch copies a session inside its app, and its CLI has no command for it. So a fork is a new session whose
+// first message carries the last messages, at most 20 and 24,000 bytes, as Aside seeds a side chat.
+// ponytail: text only, no tool results or open tabs. Use the CLI's own branch command once it has one.
+function forkInput(prompt, id, rows) {
+  const intro = `${id} (for more, try aside.sessions.messages(${JSON.stringify(id)}) in the REPL):\n\n`, lines = [];
+  let room = Math.min(24000, 32768 - Buffer.byteLength(prompt + forkNote + intro));
+  for (const m of rows.filter(m => ['user', 'assistant'].includes(m.role) && m.text).slice(-20).reverse()) {
+    // Indented, so that text it quotes from a page or an email can't pass for a message of yours.
+    const who = m.role === 'user' ? 'User: ' : 'Assistant: ', text = Buffer.from(m.text.replace(/\r\n?|[\n\u2028\u2029]/g, '\n  '));
+    const over = who.length + text.length + 2 - room;
+    if (over > 0) {
+      // The newest message always goes along, if only its end.
+      if (!lines.length && room > 1000) lines.push(who + '… ' + text.subarray(over + 4).toString().replace(/^\uFFFD+/, ''));
+      break;
+    }
+    room = -over;
+    lines.unshift(who + text + '\n\n');
+  }
+  if (!lines.length) throw new Problem(rows.length ? 'Shorten the message to fork this session.' : 'This session has no messages to fork yet.');
+  return prompt + forkNote + intro + lines.join('').trimEnd();
+}
+
 function phoneHistory(rows, root, owner) {
   for (const message of rows) {
     if (message.role !== 'user') continue;
+    message.text = message.text.split(forkNote, 1)[0];
     const start = message.text.lastIndexOf(photoNote);
     if (start < 0) continue;
     const files = message.text.slice(start + photoNote.length).split('\n');
@@ -238,9 +261,10 @@ export async function connect(run = cli, expected, base = home, openPage = brows
     const inTime = () => {
       if (Date.now() - started > 20_000) throw new Problem('Aside is slow right now. Nothing was sent; try again.');
     };
-    const uploading = action === 'photoNew' || action === 'photoResume';
+    const uploads = { photoNew:'new', photoResume:'resume', photoFork:'fork' };
+    const uploading = Object.hasOwn(uploads, action);
     if (!uploading && photos != null) throw new Problem('Add photos to a new session or idle follow-up.');
-    if (uploading) action = action === 'photoNew' ? 'new' : 'resume';
+    if (uploading) action = uploads[action];
     if (action === 'skills') {
       const skills = await invoke(['skills','list','--json']);
       return skills.filter(skill => typeof skill?.name === 'string' && providerID.test(skill.name))
@@ -290,13 +314,13 @@ export async function connect(run = cli, expected, base = home, openPage = brows
         }));
       } catch { throw new Problem('Turn on Memory in Aside on your Mac.'); }
     }
-    if (!['history', 'image', 'outputs', 'file', 'links', 'tabView', 'stepDetail', 'new', 'resume', 'stop', 'steer', 'queue', 'archive', 'delete'].includes(action))
+    if (!['history', 'image', 'outputs', 'file', 'links', 'tabView', 'stepDetail', 'new', 'fork', 'resume', 'stop', 'steer', 'queue', 'archive', 'delete'].includes(action))
       throw new Problem('Unknown action.');
     if (action === 'delete' && confirm !== true) throw new Problem('Confirm before deleting this chat.');
     if (action !== 'new') {
       const valid = typeof id === 'string' && sessionID.test(id), listed = valid ? await list() : [];
       // Routine runs and subagents are read-only from the phone: open them, never act on them.
-      const reading = ['history', 'image', 'outputs', 'file', 'links', 'tabView', 'stepDetail'].includes(action);
+      const reading = ['history', 'image', 'outputs', 'file', 'links', 'tabView', 'stepDetail', 'fork'].includes(action);
       const session = valid && (listed.find(s => s.id === id) ||
         (reading && readableChild(root, id, new Set(listed.map(s => s.id))) && { id }) ||
         // Archived sessions: read them, or delete them (confirmed), never act on them.
@@ -347,6 +371,13 @@ export async function connect(run = cli, expected, base = home, openPage = brows
     if (action !== 'stop' && (typeof prompt !== 'string' || !prompt.trim() ||
         prompt.includes('\0') || Buffer.byteLength(prompt) > 32768))
       throw new Problem('Send a nonempty message up to 32 KB.');
+    let source;
+    if (action === 'fork') { // id: the session, path: the message to fork after, else all of it
+      const rows = history(root, id, MAX_HISTORY), end = path == null ? rows?.length : rows?.findIndex(m => m.eventID === path) + 1;
+      if (!end && (!rows || path != null)) throw new Problem('Couldn’t read this message on the Mac. Refresh the chat and try again.');
+      source = rows.slice(0, end);
+      action = 'new';
+    }
     if (permission != null && (action !== 'new' || typeof permission !== 'string' || !Object.hasOwn(permissions, permission)))
       throw new Problem('Use permission: guard or full-access.');
     const args = action === 'new' ? ['exec', '--permission', permissions[permission ?? 'guard']] : ['session', action, id];
@@ -373,7 +404,8 @@ export async function connect(run = cli, expected, base = home, openPage = brows
     const bindPhotos = session => writeFileSync(join(upload.dir, photoOwner(account.identity, session)), '', {flag:'wx', mode:0o600});
     try {
       if (upload && action === 'resume') bindPhotos(id);
-      result = await invoke(args, turn ? upload?.input ?? prompt : undefined);
+      const input = upload?.input ?? prompt;
+      result = await invoke(args, !turn ? undefined : source ? forkInput(input, id, source) : input);
     } catch (error) {
       // Killing the CLI does not cancel a turn already accepted by Aside.
       if (upload && !error?.cause?.killed) rmSync(upload.dir, {recursive:true, force:true});

@@ -5,6 +5,7 @@ import AVFoundation
 @main struct Farside: App {
     @State private var connection = Pairing.load()
     @Environment(\.scenePhase) private var phase
+    init() { Remote.prepare() }
 
     var body: some Scene {
         WindowGroup {
@@ -12,13 +13,14 @@ import AVFoundation
                 if let connection {
                     Chats(api: connection) {
                         Pairing.clear()
+                        Remote.forget()
                         self.connection = nil
                     }
                 } else {
                     Welcome(connection: $connection)
                 }
             }.tint(Color.ink)
-                .onChange(of: phase) { cover(phase == .background) }
+                .onChange(of: phase) { cover(phase == .background); Remote.phase(phase) }
         }
     }
 }
@@ -134,6 +136,7 @@ private struct Welcome: View {
                         do {
                             let api = try await API.pair(code)
                             try Pairing.save(api)
+                            Remote.forget()
                             connection = api
                         } catch { self.error = error.localizedDescription }
                     }

@@ -38,6 +38,7 @@ struct AppUpdates: View {
                         .clipShape(.rect(cornerRadius: 24, style: .continuous))
                         .listRowInsets(EdgeInsets()).listRowBackground(Color.clear)
                 }
+                RemoteSection(api: api)
                 // Needs the owner's own update channel (Mac/release.mjs --setup). Without one, updates come from the Mac.
                 if cloud.hasSession || cloud.error != nil {
                     // The flow that needs no Mac: the phone downloads the update the Mac published, re-signs it with

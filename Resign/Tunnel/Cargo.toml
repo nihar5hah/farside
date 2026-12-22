@@ -1,0 +1,21 @@
+[package]
+name = "farside-tunnel"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+# Connect from anywhere: carries the app's own HTTPS connection to the Mac's helper over iroh, with no VPN.
+# src/lib.rs has both ends. The Mac's is the program SidecarTunnel (src/main.rs, built by the .command files); the
+# iPhone's is part of the Resign/ library, as an app can hold only one Rust static library.
+[lib]
+crate-type = ["staticlib", "lib"] # staticlib: to try the phone's end in a simulator (see the README)
+
+[dependencies]
+# Without the default "portmapper": the Mac must never open a port on the router. At least 1.6.0, which fixes two ways
+# to crash or cut off a listener (GHSA-58v7-prvq-5462, GHSA-6c8f-xpqm-ff3v). Fixes reach only the newest 1.x release.
+iroh = { version = "1.7", default-features = false, features = ["tls-ring"] }
+serde_json = "1"
+tokio = { version = "1.40", features = ["rt-multi-thread", "macros", "net", "io-util", "sync", "time"] }
+
+[profile.release]
+strip = true

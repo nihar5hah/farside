@@ -266,6 +266,8 @@ private enum DraftPhase: Equatable {
 }
 
 private struct NewChatDraft: Identifiable, Equatable {
+    // The session this one continues from. after: the reply to stop at, else all of it.
+    struct Fork: Equatable { let id, title: String; let after: String? }
     let id: UUID
     var promptText: String = ""
     var photos: [Data] = []
@@ -273,6 +275,7 @@ private struct NewChatDraft: Identifiable, Equatable {
     var effort: String?
     var speed: String?
     var fullAccess = false   // Aside's "Full access" permission; Guard (ask first) otherwise
+    var fork: Fork?
     var phase: DraftPhase = .composing
     var createdAt: Date = Date()
 
@@ -335,6 +338,7 @@ private struct DisplayMessage: Identifiable, Hashable {
     let isOptimistic: Bool
     let startedAt, endedAt: String?
     let canCopyReply: Bool
+    let canFork: Bool   // a saved reply: the Mac finds it by its event
     let images: [String]
     var steps: [Step] = []
     var notice: Notice?
@@ -570,7 +574,8 @@ private final class ChatsStore {
                 text: message.text,
                 isOptimistic: pending?.inserted.contains(index) == true,
                 startedAt: message.startedAt, endedAt: message.endedAt,
-                canCopyReply: message.role == "assistant" && endOfReply, images: message.images ?? [],
+                canCopyReply: message.role == "assistant" && endOfReply,
+                canFork: message.role == "assistant" && endOfReply && message.eventID != nil, images: message.images ?? [],
                 steps: message.steps ?? [], notice: message.notice, workedMs: message.workedMs
             )
         }
@@ -737,6 +742,21 @@ private final class ChatsStore {
         path.append(.newChat(draft.id))
     }
 
+    /// A new session that starts with another one's messages as background. That one stays as it is.
+    func openFork(of id: String, title: String, after: String? = nil) {
+        var draft = NewChatDraft(id: UUID(), fork: .init(id: id, title: title, after: after))
+        // The same model, but always Guard: you give each session Full access yourself.
+        if let chat = chat(for: id) {
+            if let provider = chat.provider, let model = chat.modelID {
+                draft.modelSelection = discoveredModels.first { $0.provider == provider && $0.id == model }.map(ModelSelection.discovered)
+                    ?? .manual(provider: provider, id: model)
+            }
+            (draft.effort, draft.speed) = (chat.effort, chat.speed)
+        }
+        drafts.append(draft)
+        path.append(.newChat(draft.id))
+    }
+
     func draftIndex(for id: UUID) -> Int? {
         drafts.firstIndex { $0.id == id }
     }
@@ -769,6 +789,7 @@ private final class ChatsStore {
         let modelChoice = drafts[index].modelSelection.apiModel
         let effort = drafts[index].effort, speed = drafts[index].speed
         let permission = drafts[index].fullAccess ? "full-access" : nil
+        let fork = drafts[index].fork
         drafts[index].phase = .sending(prompt: trimmedPrompt)
         drafts[index].promptText = ""
 
@@ -778,8 +799,8 @@ private final class ChatsStore {
             defer { self.activeTasks[taskID] = nil }
 
             do {
-                let receipt = try await self.api.act("new", id: nil, prompt: trimmedPrompt, model: modelChoice, effort: effort, speed: speed,
-                                                     permission: permission, photos: photos)
+                let receipt = try await self.api.act(fork == nil ? "new" : "fork", id: fork?.id, prompt: trimmedPrompt, model: modelChoice, effort: effort, speed: speed,
+                                                     permission: permission, photos: photos, path: fork?.after)
                 let chatID = receipt.id
                 let answer = receipt.answer?.trimmingCharacters(in: .whitespacesAndNewlines)
                 let hasAnswer = answer.map { !$0.isEmpty } ?? false
@@ -1334,6 +1355,7 @@ private struct SessionListView: View {
             .contextMenu {
                 Button("Copy title", systemImage: "doc.on.doc") { UIPasteboard.copyLocally(chat.title) }
                 Button("Copy session ID", systemImage: "number") { UIPasteboard.copyLocally(chat.id) }
+                Button("Fork", systemImage: "arrow.triangle.branch") { store.openFork(of: chat.id, title: chat.title) }
                 Button("Archive", systemImage: "archivebox") { permanent = false; removing = chat }.disabled(busy)
                 Button("Delete", systemImage: "trash", role: .destructive) { permanent = true; removing = chat }.disabled(busy)
             } preview: {
@@ -1542,10 +1564,17 @@ private struct NewChatView: View {
                     // Pulling down stretches the art to the top edge instead of opening a band above it.
                     Horizon(height: 248).scaleEffect((248 + pull) / 248, anchor: .bottom)
                         .padding(.horizontal, -18).padding(.top, -130).padding(.bottom, -16)
-                    Text("Ask Aside \(Text("anything").font(.custom("Baskerville-Italic", size: 39, relativeTo: .largeTitle)))")
-                        .font(.largeTitle.weight(.medium)).tracking(-1.4)
-                    Text("This conversation also appears in Aside on your Mac.")
-                        .font(.subheadline).foregroundStyle(.secondary)
+                    if let fork = draft?.fork {
+                        Label("Fork of \(Text(fork.title).fontWeight(.semibold))", systemImage: "arrow.triangle.branch")
+                            .font(.title3).lineLimit(3)
+                        Text("Aside starts a new session that knows the last messages \(fork.after == nil ? "of this one" : "up to that reply"), but not its files or open tabs. The original stays as it is.")
+                            .font(.subheadline).foregroundStyle(.secondary)
+                    } else {
+                        Text("Ask Aside \(Text("anything").font(.custom("Baskerville-Italic", size: 39, relativeTo: .largeTitle)))")
+                            .font(.largeTitle.weight(.medium)).tracking(-1.4)
+                        Text("This conversation also appears in Aside on your Mac.")
+                            .font(.subheadline).foregroundStyle(.secondary)
+                    }
                     if let draft, case .failed(let message) = draft.phase {
                         Text(message).font(.subheadline).foregroundStyle(.red)
                     }
@@ -1571,7 +1600,7 @@ private struct NewChatView: View {
         .clearTopEdge(draft?.isSending == false && !pastArt)
         .toolbarBackgroundVisibility(draft?.isSending == false && !pastArt ? .hidden : .automatic, for: .navigationBar)
         .toolbarColorScheme(draft?.isSending == false && !pastArt ? .dark : nil, for: .navigationBar)
-        .navigationTitle("New session").navigationBarTitleDisplayMode(.inline)
+        .navigationTitle(draft?.fork == nil ? "New session" : "Fork").navigationBarTitleDisplayMode(.inline)
         .toolbar {
             if let draft, !draft.isSending {
                 // One tap shouldn't lose a typed prompt or chosen photos: ask first when there is something to lose.
@@ -1670,7 +1699,7 @@ private struct TaskComposer: View {
                 }
                 let layout = size.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading)) : AnyLayout(HStackLayout())
                 layout {
-                    HStack(spacing: 0) {
+                    if draft.fork == nil { HStack(spacing: 0) {
                         ForEach([false, true], id: \.self) { mode in
                             Button {
                                 ask = mode; opened = false; error = nil
@@ -1683,7 +1712,7 @@ private struct TaskComposer: View {
                                     }
                             }.disabled(loadingPhoto || (!mode && !draft.photos.isEmpty)).accessibilityAddTraits(ask == mode ? .isSelected : [])
                         }
-                    }.padding(3).background(.primary.opacity(0.065), in: Capsule())
+                    }.padding(3).background(.primary.opacity(0.065), in: Capsule()) }
                     HStack(spacing: 6) {
                         Spacer()
                         if ask {
@@ -2179,7 +2208,9 @@ private struct ChatDetailView: View {
                                     } else if step.callId != nil { openStep = step }
                                 }
                             } else {
-                            MessageBubbleView(message: message, api: store.api, chatID: chatID) {
+                            MessageBubbleView(message: message, api: store.api, chatID: chatID, fork: {
+                                store.openFork(of: chatID, title: displayTitle, after: message.id)
+                            }) {
                                 let draft = composerTextBinding.wrappedValue
                                 composerTextBinding.wrappedValue = draft.isEmpty ? message.text : draft + "\n\n" + message.text
                                 isComposerFocused = true
@@ -2372,6 +2403,9 @@ private struct ChatDetailView: View {
                             .map { ($0.role == .user ? "You" : "Aside") + "\n" + $0.text }.joined(separator: "\n\n")) { Label("Share loaded messages", systemImage: "square.and.arrow.up") }
                     }
                     Button("Copy session ID", systemImage: "number") { UIPasteboard.copyLocally(chatID) }
+                    if !messages.isEmpty {
+                        Button("Fork", systemImage: "arrow.triangle.branch") { store.openFork(of: chatID, title: displayTitle) }
+                    }
                     if let chat {
                         Section {
                             if chat.status != "archived" {
@@ -2805,6 +2839,7 @@ private struct MessageBubbleView: View {
     let message: DisplayMessage
     let api: API
     let chatID: String
+    let fork: () -> Void
     let reuse: () -> Void
     @State private var copied = false
     @State private var unfolded = false
@@ -2847,6 +2882,13 @@ private struct MessageBubbleView: View {
                             guard copied else { return }
                             try? await Task.sleep(for: .seconds(1.5))
                             if !Task.isCancelled { copied = false }
+                        }
+                        if message.canFork {
+                            Button(action: fork) {
+                                Label("Fork", systemImage: "arrow.triangle.branch").font(.caption.weight(.medium))
+                                    .foregroundStyle(.secondary).frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain).accessibilityLabel("Fork from this response")
                         }
                     }
                 }

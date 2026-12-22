@@ -2,6 +2,8 @@
 #ifndef FARSIDE_RESIGN_H
 #define FARSIDE_RESIGN_H
 
+#include <stdint.h>
+
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -57,6 +59,14 @@ char *farside_resign(const char *config_json, farside_ask_fn ask, farside_progre
 
 /* Frees a string returned by farside_resign. NULL is ignored. */
 void farside_string_free(char *s);
+
+/*
+ * Connect from Anywhere (Rust source: Tunnel/src/lib.rs, part of the same library). Listens on 127.0.0.1 and passes each
+ * connection on to the Mac over iroh. key: this phone's secret Ed25519 key; mac: the Mac's public one; 32 bytes each.
+ * Returns the port, the same one until farside_tunnel_stop, or 0 when it can't start. Both block for up to about a second.
+ */
+uint16_t farside_tunnel_start(const uint8_t *key, const uint8_t *mac);
+void farside_tunnel_stop(void);
 
 #ifdef __cplusplus
 }

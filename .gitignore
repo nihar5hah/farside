@@ -5,7 +5,9 @@ DerivedData/
 # Built by the .command files on each Mac
 Mac/SidecarHost
 Mac/SidecarBrowse
+Mac/SidecarTunnel
 # Design reference canvases, not part of the app
 taste/
-# The Rust re-signer's build output
+# Rust build output
 Resign/target/
+Resign/Tunnel/target/

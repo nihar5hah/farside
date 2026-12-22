@@ -169,9 +169,11 @@ function build(c, out) {
   try {
     const commit = git(c.repo, 'rev-parse', 'HEAD'), subject = git(c.repo, 'log', '-1', '--format=%s', commit);
     run('Copying the source failed', '/bin/zsh', ['-o', 'pipefail', '-c', 'git -C "$0" archive "$1" | tar -x', c.repo, commit], { env: { PATH: '/usr/bin:/bin' } });
-    // Share the repo's Rust build cache, so a renewal rebuilds only the re-signer, not every crate.
-    mkdirSync(join(c.repo, 'Resign/target'), { recursive: true });
-    if (existsSync(join(tree, 'Resign'))) symlinkSync(join(c.repo, 'Resign/target'), join(tree, 'Resign/target'), 'dir');
+    // Share the repo's Rust build caches, so a renewal rebuilds only Farside's own Rust, not every crate.
+    for (const crate of ['Resign', 'Resign/Tunnel']) if (existsSync(join(tree, crate))) {
+      mkdirSync(join(c.repo, crate, 'target'), { recursive: true });
+      symlinkSync(join(c.repo, crate, 'target'), join(tree, crate, 'target'), 'dir');
+    }
     run('Tests failed', process.execPath, ['--test', ...readdirSync(join(tree, 'Tests')).filter(f => f.endsWith('.test.mjs'))
       .map(f => join('Tests', f))]);
     // Xcode reuses a cached profile until it expires, so a renewal on day 5 would still stop on day 7. Moving

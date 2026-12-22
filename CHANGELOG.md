@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.4
+
+- **Connect from Anywhere:** use Farside on mobile data or any Wi-Fi, with no VPN. Turn it on once in Farside App while the phone is on the Mac's network. The phone and the Mac find each other with [iroh](https://iroh.computer) and connect directly when their networks allow it, else through iroh's free relay, which can't read anything. The Mac opens no port and accepts only your paired phone's key. It is off until you turn it on, and needs Rust on the Mac.
+- **Fork:** start a new session from another one. Tap Fork below a reply to continue from that point, or long-press a session. The new session gets the last messages as background; the original stays as it is.
+
 ## 1.3.3
 
 - Farside now reaches the Mac over Tailscale. iOS refused the Mac's certificate on Tailscale addresses, so away from the Mac's Wi-Fi the app only said "Can't reach the paired Mac". It still checks for your Mac's exact certificate.

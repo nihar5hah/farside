@@ -10,6 +10,12 @@ for node in /opt/homebrew/opt/node@22/bin/node /opt/homebrew/bin/node /usr/local
     if [[ ( "$action" == install || "$action" == update ) && ( ! -x ./SidecarBrowse || Browse.swift -nt ./SidecarBrowse ) ]]; then
       /usr/bin/swiftc -O -target arm64-apple-macos14 Browse.swift -o SidecarBrowse
     fi
+    # Connect from anywhere needs Rust from rustup, like the app's own build. Without it, or if this fails, the rest still installs.
+    if [[ ( "$action" == install || "$action" == update ) && -x ~/.cargo/bin/cargo ]]; then
+      echo "Building SidecarTunnel for Connect from anywhere (about a minute the first time)…"
+      (cd ../Resign/Tunnel && PATH=~/.cargo/bin:"$PATH" cargo build --release --locked --quiet) && cp ../Resign/Tunnel/target/release/farside-tunnel SidecarTunnel ||
+        echo "It didn't build, so Connect from anywhere stays as it was."
+    fi
     exec "$node" --no-warnings setup.mjs "$action"
   fi
 done

@@ -6,7 +6,8 @@ import { join } from 'node:path';
 import { connect as tlsConnect } from 'node:tls';
 import { createInterface } from 'node:readline/promises';
 import { accountKey, Problem } from './aside.mjs';
-import { identity, invite, kind, save, onlyTailscale, revoke } from './bridge.mjs';
+import { identity, invite, kind, onlyTailscale, revoke } from './bridge.mjs';
+import { restart, save, turnOff } from './remote.mjs';
 
 process.umask(0o077);
 const label = 'local.sidecar.chat.mac';
@@ -114,7 +115,9 @@ async function ensureListeners(hosts, pin) {
   return now;
 }
 
-const resources = ['SidecarBrowse','catalog.mjs','aside.mjs','bridge.mjs','refresh.mjs'];
+// SidecarTunnel is missing when Rust isn't installed: everything but Connect from anywhere works without it.
+const resources = ['SidecarBrowse','catalog.mjs','aside.mjs','bridge.mjs','refresh.mjs','remote.mjs','SidecarTunnel']
+  .filter(name => name !== 'SidecarTunnel' || existsSync(join(import.meta.dirname, name)));
 
 async function install(mode) {
   // The folder alone doesn't mean installed: release.mjs --setup may have made it first, for release.json.
@@ -154,6 +157,7 @@ async function main(action,mode) {
     // Stage complete files before replacing any. Keep the launch agent, TLS identity and pairing intact.
     for (const name of resources) copyFileSync(join(import.meta.dirname,name),join(dir,name + '.next'));
     for (const name of resources) renameSync(join(dir,name + '.next'),join(dir,name));
+    restart(); // Connect from anywhere, if it is on: use the new SidecarTunnel
     // Older installs listen only on the addresses chosen at install. Move them to the single listener, so the iPhone's
     // Personal Hotspot works too. Only a real launchd file with per-address listeners is rewritten.
     const agent = readFileSync(plist,'utf8');
@@ -169,7 +173,9 @@ async function main(action,mode) {
   }
   if (action === 'unpair') {
     if (!existsSync(config)) throw new Problem('No Farside installation found.');
-    return console.log(revoke(config) ? 'Signed out the paired iPhone. Run Pair.command to pair again.' : 'No iPhone was paired.');
+    const had = revoke(config);
+    turnOff(config); // Connect from anywhere was that phone's
+    return console.log(had ? 'Signed out the paired iPhone. Run Pair.command to pair again.' : 'No iPhone was paired.');
   }
   if (action === 'pair' || action === 'repair') {
     if (!existsSync(config) || !existsSync(plist)) throw new Problem('Run Install.command first.');
@@ -182,6 +188,7 @@ async function main(action,mode) {
   if (action !== 'uninstall' || !(existsSync(dir) || existsSync(plist) || loaded())) throw new Problem('No Farside installation found.');
   if (loaded()) run('/bin/launchctl',['bootout',service]);
   (await import('./refresh.mjs')).uninstall(); // the auto-renew agent runs a script inside the folder removed below
+  if (existsSync(config)) turnOff(config); // so does Connect from anywhere
   const remover = existsSync(host) ? host : join(import.meta.dirname, 'SidecarHost');
   if (existsSync(remover)) run(remover,['remove']);
   const paths = [dir,plist].filter(p=>existsSync(p));

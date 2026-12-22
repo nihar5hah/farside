@@ -10,6 +10,7 @@
 //! pairing file (10.7.0.1:62078) still works from a Mac but iOS refuses it through the VPN loopback.
 //! It never renames bundle ids, never creates app groups and never revokes a certificate unless the
 //! user picks it in the "revoke" prompt.
+pub use farside_tunnel::{farside_tunnel_start, farside_tunnel_stop}; // keeps them in the static library
 use apple_codesign_quick::{BundleSigningSettings, ProvisioningProfile, RustCryptoCmsSigner, sign_bundle};
 use idevice::{
     IdeviceService, RsdService,
