@@ -274,9 +274,9 @@ export function assistantEntry(text, sources = new Map()) {
 // SQLite reduces a result without sources to its call id, error flag and times, so its content never loads. Only the
 // result of `callId`, when given (stepDetail), loads in full, as {result: {full}}.
 // History also gets {notice} rows: a failed or stopped turn, a compaction and a retry, where they happened.
-function records(db, session, cap, depth, forLinks = false, callId = null) {
+// `log`, from an earlier call with the same arguments, continues after the last row it read: the log only grows.
+function records(db, session, cap, depth, forLinks = false, callId = null, log = {}) {
   if (depth > MAX_DEPTH) return [];
-  // ponytail: full scan of one session's log (rewinds make a tail read unsafe); add a turn-index read if logs get huge.
   const time = db.prepare("SELECT 1 FROM pragma_table_info('bayside_events') WHERE name = 'at'").get() ? 'at' : 'NULL AS at';
   const rows = db.prepare(`SELECT seq, ${time}, CASE WHEN body ->> '$.message.role' = 'toolResult'
         AND json_type(body, '$.message.details.sources') IS NOT 'array' AND body ->> '$.message.toolName' IS NOT 'websearch'
@@ -284,22 +284,24 @@ function records(db, session, cap, depth, forLinks = false, callId = null) {
       THEN json_object('kind', 'message', 'message', json_object('role', 'toolResult', 'toolCallId', body -> '$.message.toolCallId',
         'isError', body -> '$.message.isError', 'details', json_object('elapsedMs', body -> '$.message.details.elapsedMs'),
         'durationMs', body -> '$.message.durationMs', 'timing', json_object('durationMs', body -> '$.message.timing.durationMs')))
-      ELSE body END AS body FROM bayside_events WHERE session = ?1 AND seq <= ?2
+      ELSE body END AS body FROM bayside_events WHERE session = ?1 AND seq > ?4 AND seq <= ?2
     AND json_valid(body) AND (kind IN ('rewind','fork','delete','custom'${forLinks ? '' : ",'input','update','cancel','turnStart','turnEnd','place','compaction','retry'"}) OR
       (kind = 'message' AND (json_extract(body, '$.message.role') IN ('assistant'${forLinks ? '' : ",'toolResult','compaction'"}) OR
         json_type(body, '$.message.details.sources') = 'array' OR json_extract(body, '$.message.toolName') = 'websearch'))) ORDER BY seq`)
-    .iterate(session, cap ?? Number.MAX_SAFE_INTEGER, callId);
-  let prefix = [], own = [], metadata = [], prev;
-  const inputs = new Map(), marked = new Set();
+    .iterate(session, cap ?? Number.MAX_SAFE_INTEGER, callId, log.seq ?? -1);
+  let { prefix = [], own = [], metadata = [], prev } = log;
+  const { inputs = new Map(), marked = new Set() } = log;
   const native = id => typeof id === 'string' && !marked.has(id) && !id.includes(':');
   // An error the log already shows (an assistant error message) is not repeated by its turn's end.
   const shown = kind => own.findLast(r => r.role || r.steps || r.notice)?.notice?.kind === kind;
   for (const { seq, at, body } of rows) {
     const e = parseJSON(body), before = prev;
     prev = e;
+    log.seq = seq;
     switch (e?.kind) {
       case 'delete': return [];
       case 'fork':
+        log.from = e.from;
         prefix = typeof e.from === 'string' && Number.isSafeInteger(e.upTo) && !isPrivate(db.root, e.from)
           ? records(db, e.from, e.upTo, depth + 1, forLinks, callId) : [];
         break;
@@ -402,7 +404,25 @@ function records(db, session, cap, depth, forLinks = false, callId = null) {
         break;
     }
   }
+  Object.assign(log, { prefix, own, metadata, prev, inputs, marked });
   return [...prefix, ...own];
+}
+
+// history()'s rows, reading only what the log gained since the last call: a running session is polled every 2 s, and all
+// of a long log takes 50 ms. Starts over when the log was replaced (its last_seq went back) or deleted, and for a fork
+// whose source is private now. ponytail: bodies are taken as never edited in place, as Aside's log appends.
+const logs = new Map();
+function grown(db, key) {
+  const id = JSON.stringify([db.root, key]);
+  let end;
+  try { end = db.prepare('SELECT last_seq FROM bayside_sessions WHERE session = ?').get(key)?.last_seq; } catch { /* Older schema. */ }
+  let log = logs.get(id);
+  if (!log || !(end >= log.seq) || typeof log.from === 'string' && isPrivate(db.root, log.from)) log = {};
+  logs.delete(id); // also when the read fails: half-read rows must not be continued
+  const rows = records(db, key, undefined, 0, false, null, log);
+  if (log.own) logs.set(id, log);
+  if (logs.size > 4) logs.delete(logs.keys().next().value);
+  return rows.map(row => ({ ...row })); // history() marks turns on them
 }
 
 // The event log keys a child session (a routine run, a subagent) by its ancestor path, as the daemon's sessionPath():
@@ -471,9 +491,8 @@ function workedMs(row, start, end) {
   return ms === undefined ? undefined : Math.max(0, Math.round(ms));
 }
 
-// The phone polls history, and each read scans the whole log (about 1 s for a long chat) while other requests wait.
-// Reuse a result while the log has no new event (bayside_sessions.last_seq) and the session row is unchanged
-// (state.db updated_at). The helper exits after 12 s idle, so a few entries are enough. ponytail: a change that touches
+// The phone polls history. Reuse a result while the log has no new event (bayside_sessions.last_seq) and the session row
+// is unchanged (state.db updated_at). The helper exits after 12 s idle, so a few entries are enough. ponytail: a change that touches
 // neither (a subagent archived later) shows on the next event.
 const recent = new Map();
 function logVersion(root, db, key, sessionId) {
@@ -500,7 +519,7 @@ export function history(root, sessionId, limit = MAX_MESSAGES, pendingAnswer) {
     // finished, or whose `started` row was rewound away, gets no end time. Tool chatter and steers in between get none.
     let turn;
     const results = new Map();
-    const logged = records(db, key, undefined, 0).filter(row => {
+    const logged = grown(db, key).filter(row => {
       if (row.result) results.set(row.result.id, row.result);
       if (row.turn === undefined) {
         if (row.steps) row.within = turn;
@@ -949,6 +968,20 @@ function askOf(raw) {
   const title = type !== 'computer' ? 'Allow Aside to do this action?'
     : r.scope.foreground ? 'Let Aside use your mouse and keyboard?' : `Allow Aside to use ${line(app?.name, 100) || 'this app'}?`;
   return { kind: s.kind, title, ...line(detail, 300) && { detail: line(detail, 300) } };
+}
+
+// The rows of `aside session list`, which reads them from this table too: starting that command takes 150 ms, this 1 ms.
+// Undefined when the table isn't the known one, so the caller asks the command.
+export function listed(root) {
+  let db;
+  try {
+    db = open(join(root, 'state.db'));
+    const iso = v => isoTime(v) ?? null;
+    return db?.prepare(`SELECT id, title, status, incognito, ephemeral, trigger, created_at, updated_at, read_at, pinned_at
+      FROM sessions WHERE incognito = 0 AND archived_at IS NULL AND parent_id IS NULL ORDER BY updated_at DESC`).all().map(r => ({
+      id: r.id, title: r.title, status: r.status, incognito: false, ephemeral: !!r.ephemeral, trigger: parseJSON(r.trigger) ?? undefined,
+      createdAt: iso(r.created_at), updatedAt: iso(r.updated_at), readAt: iso(r.read_at), pinnedAt: iso(r.pinned_at) }));
+  } catch { return undefined; } finally { db?.close(); }
 }
 
 // Only allow-listed fields of the suspension (see askOf). Its request can contain private form data.

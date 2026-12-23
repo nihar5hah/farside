@@ -8,7 +8,7 @@ import {X509Certificate, randomUUID} from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
 import { serve, kind, identity, invite, revoke } from '../Mac/bridge.mjs';
 import { turnOff, turnOn } from '../Mac/remote.mjs';
-import { connect, Problem } from '../Mac/aside.mjs';
+import { changes, connect, Problem } from '../Mac/aside.mjs';
 import { running, start, stop } from '../Mac/video.mjs';
 
 test('bind only private IPv4 network addresses', () => {
@@ -196,15 +196,21 @@ test('real Swift client, TLS pin, one-use QR, model, history and actions on loop
   const pem = identity(hosts);
   // 47519: the installed helper may already hold 47518 on every address (launchd, 0.0.0.0).
   const invitation = invite(file, hosts, new X509Certificate(pem).fingerprint256.replaceAll(':','').toLowerCase(),'fixture', 47519);
-  const bridge = await serve(pem, [{host:hosts[0], port:47519}], file, async ({action,model,speed,effort,confirm,limit,prompt,photos}) => {
+  const bridge = await serve(pem, [{host:hosts[0], port:47519}], file, async ({action,model,speed,effort,confirm,limit,prompt,photos,have}) => {
     calls.push(action);
     if (action === 'sessions') return [chat];
     if (action === 'photoResume') assert.equal(Buffer.from(photos[0],'base64').length, 200000);
     if (action === 'image') return {data:'AQID'};
-    if (action === 'history') { assert.equal(limit,1000); return [
+    if (action === 'history') { assert.equal(limit,1000); const rows = [
       {role:'user',text:'Hi',startedAt:'2026-09-01T12:03:04.123Z'},
       {role:'assistant',text:'Hello',endedAt:'2026-09-01T12:03:11.456Z'}
-    ]; }
+    ];
+      // An older helper's plain list, then all of it with a tag, then only the change: the first message left the window.
+      const asked = calls.filter(c => c === 'history').length;
+      if (asked < 3) { assert.equal(have,''); return asked === 1 ? rows : changes(rows, have); }
+      const reply = changes([rows[1], {role:'user',text:'More'}], have);
+      assert.deepEqual([reply.drop, reply.keep, reply.messages.length], [1,1,1]);
+      return reply; }
     if (action === 'models') return [{provider:'demo',id:'v1',name:'Demo'}];
     if (action === 'new') assert.deepEqual([model.id,speed,effort],['v1','fast','high']);
     if (action === 'tabs') return [{id:'0',title:'Test',url:'https://example.org/',active:true}];
@@ -233,7 +239,7 @@ test('real Swift client, TLS pin, one-use QR, model, history and actions on loop
   });
   assert.ok(raced, 'Wi-Fi must be probed before the stalled VPN expires');
   assert.equal(pairs, 1, 'only the selected route may consume the pairing code');
-  assert.deepEqual(calls,['sessions','models','history','new','photoResume','image','resume','steer','queue','stop','tabs','open','archive','delete']);
+  assert.deepEqual(calls,['sessions','models','history','history','history','new','photoResume','image','resume','steer','queue','stop','tabs','open','archive','delete']);
 });
 
 test('Live view shows only the running session\'s own tabs, and takes a picture only between steps', async t => {
@@ -926,4 +932,21 @@ test('a fork starts a new session with the last messages up to a reply, and the 
   await perform({action:'fork',id:'demo123',prompt:'Go on'});
   assert.ok(Buffer.byteLength(sent.input) <= 24600 && sent.input.endsWith('éEND') && !sent.input.includes('\uFFFD') && sent.input.includes('\n\nAssistant: … é'));
   state.close(); bay.close();
+});
+
+test('a history reply carries only what changed since the one the phone has', () => {
+  const m = (...texts) => texts.map(text => ({ role: 'user', text })), apply = (last, r) => [...last.slice(r.drop, r.drop + r.keep), ...r.messages];
+  let last = m('a', 'b', 'c'), reply = changes(last, '');
+  assert.deepEqual([reply.keep, reply.messages], [0, last], 'all of it the first time');
+  // [next messages, how many go over the network]: nothing new, one added, the last one edited, the window moved on, a rewind, another chat
+  for (const [next, count] of [[m('a','b','c'), 0], [m('a','b','c','d'), 1], [m('a','b','c','D'), 1], [m('b','c','D','e'), 1], [m('b','c'), 0], [m('x','c'), 2], [[], 0]]) {
+    reply = changes(next, reply.tag);
+    assert.deepEqual([apply(last, reply), reply.messages.length], [next, count]);
+    last = next;
+  }
+  const { tag } = changes(m('p', 'q'), '');
+  for (let i = 0; i < 9; i++) changes(m('other' + i), '');
+  assert.equal(changes(m('p', 'q'), tag).messages.length, 0, 'an unchanged chat needs no memory of what was sent, so a restarted helper sends nothing either');
+  assert.deepEqual(changes(m('p', 'q', 'r'), tag).messages.length, 0 + 1);
+  assert.deepEqual(changes(m('z'), 'unknown'), { tag: changes(m('z'), '').tag, drop: 0, keep: 0, messages: m('z') });
 });

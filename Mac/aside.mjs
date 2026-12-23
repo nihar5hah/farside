@@ -1,7 +1,7 @@
 import { execFile, spawn } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync, writeFileSync, lstatSync, rmSync, closeSync, constants, fstatSync, openSync, readSync, realpathSync } from 'node:fs';
-import { archived, assistantEntry, filming, forkNote, history, historyImage, links, liveTabs, models, photoNote, readableArchived, readableChild, routines, search, sessionDetails, sessionFiles, settledStep, shortenTabURL, stepDetail } from './catalog.mjs';
+import { archived, assistantEntry, filming, forkNote, history, historyImage, links, listed, liveTabs, models, photoNote, readableArchived, readableChild, routines, search, sessionDetails, sessionFiles, settledStep, shortenTabURL, stepDetail } from './catalog.mjs';
 import { filmed, running, start } from './video.mjs';
 import { homedir } from 'node:os';
 import { basename, join } from 'node:path';
@@ -61,17 +61,41 @@ function cli(args, input = '', timeout = 25_000) {
 }
 
 // Every phone request checks the account, which costs a CLI call. Reuse a good answer for 30 s; a sign-out shows
-// within that time. Only for the real CLI, so callers that pass their own run always ask.
-let lastAccount;
+// within that time. After 15 s ask again without waiting, so a phone in use rarely waits. Only for the real CLI, so
+// callers that pass their own run always ask.
+let lastAccount, asking;
 export async function accountKey(run = cli) {
-  if (run === cli && lastAccount && Date.now() - lastAccount.at < 30_000) return lastAccount.key;
+  if (run !== cli) return askAccount(run);
+  const age = lastAccount ? Date.now() - lastAccount.at : Infinity;
+  if (age >= 15_000) {
+    const began = Date.now();
+    asking ??= askAccount(cli).then(key => { lastAccount = { at: began, key }; return key; }).finally(() => { asking = undefined; });
+    if (age >= 30_000) return asking;
+    asking.catch(() => {}); // the next request after 30 s reports it
+  }
+  return lastAccount.key;
+}
+async function askAccount(run) {
   const { account } = await run(['account', 'status', '--json']);
   if (!Number.isSafeInteger(account?.id) || account.id < 0 || account.createdAt == null ||
       (account.mode === 'cloud' && (!account.hasSession || account.authStatus === 'paused')))
     throw new Problem('Sign in on the Mac.');
-  const key = { id: account.id, identity: createHash('sha256').update(JSON.stringify([account.id, account.createdAt])).digest('hex') };
-  if (run === cli) lastAccount = { at: Date.now(), key };
-  return key;
+  return { id: account.id, identity: createHash('sha256').update(JSON.stringify([account.id, account.createdAt])).digest('hex') };
+}
+
+// A history reply with only what changed since the one the phone has (`have`, its tag): keep that one's messages from
+// `drop` on, `keep` of them, then add these. A running session is polled every 2 s, and iroh's relay takes over a second
+// for a whole long chat. Tags are hashes of the content, so an unchanged chat matches after the helper restarted too.
+const sent = new Map();
+export function changes(messages, have) {
+  const rows = messages.map(m => JSON.stringify(m)), tag = createHash('sha256').update(rows.join('\n')).digest('base64url');
+  const old = tag === have ? rows : sent.get(have) ?? [], drop = Math.max(0, old.indexOf(rows[0]));
+  let keep = 0;
+  while (keep < rows.length && rows[keep] === old[drop + keep]) keep++;
+  sent.delete(tag);
+  sent.set(tag, rows);
+  if (sent.size > 4) sent.delete(sent.keys().next().value);
+  return { tag, drop, keep, messages: messages.slice(keep) };
 }
 
 // A fixed program: nothing in it comes from the phone.
@@ -229,6 +253,8 @@ export async function connect(run = cli, expected, base = home, openPage = brows
   const root = join(base, '.aside/u', String(account.id));
   const invoke = (args, input, timeout) => run(['--account', 'u' + account.id, ...args], input, timeout);
   async function list() {
+    const rows = run === cli && listed(root);
+    if (rows) return rows.filter(s => typeof s.id === 'string' && sessionID.test(s.id));
     const { sessions } = await invoke(['session', 'list', '--json']);
     return sessions.filter(s => !s.incognito && typeof s.id === 'string' && sessionID.test(s.id));
   }
@@ -265,7 +291,7 @@ export async function connect(run = cli, expected, base = home, openPage = brows
   }
   // started: when the request reached the Mac. The phone gives up after 50 s, and a retry would send a message twice,
   // so a write that would start after 20 s is refused instead.
-  return async ({ action, id, path, prompt, model, limit, confirm, effort, speed, permission, photos }, started = Date.now(), gone = () => false, away = false) => {
+  return async ({ action, id, path, prompt, model, limit, confirm, effort, speed, permission, photos, have }, started = Date.now(), gone = () => false, away = false) => {
     const inTime = () => {
       if (Date.now() - started > 20_000) throw new Problem('Aside is slow right now. Nothing was sent; try again.');
     };
@@ -380,10 +406,12 @@ export async function connect(run = cli, expected, base = home, openPage = brows
     if (action === 'history') {
       if (limit != null && !(Number.isSafeInteger(limit) && limit > 0 && limit <= MAX_HISTORY))
         throw new Problem('Ask for 1 to 1000 messages.');
-      const messages = messagesFor(id, limit ?? undefined);
-      if (messages.length) return messages;
-      const { answer } = await invoke(['session', 'inspect', id, '--json']);
-      return answer ? [assistantEntry(answer)] : [];
+      let messages = messagesFor(id, limit ?? undefined);
+      if (!messages.length) {
+        const { answer } = await invoke(['session', 'inspect', id, '--json']);
+        messages = answer ? [assistantEntry(answer)] : [];
+      }
+      return typeof have === 'string' ? changes(messages, have) : messages; // an app before 1.6 sends no `have`
     }
     if (action !== 'stop' && (typeof prompt !== 'string' || !prompt.trim() ||
         prompt.includes('\0') || Buffer.byteLength(prompt) > 32768))

@@ -49,7 +49,10 @@ import Foundation
             let chats = try await api.sessions()
             let models = try await api.models()
             guard chats.count == 1, models.first?.provider == "demo" else { exit(4) }
-            let messages = try await api.history(chats[0].id, limit: 1000)
+            let history = try await api.history(chats[0].id, limit: 1000), messages = history.messages
+            let tagged = try await api.history(chats[0].id, limit: 1000, last: history)
+            guard history.tag == nil, tagged.messages == messages, try await api.history(chats[0].id, limit: 1000, last: tagged).messages
+                == [messages[1], Message(role: "user", text: "More")] else { exit(20) }
             guard messages.last?.text == "Hello", messages.first?.startedAt == "2026-09-01T12:03:04.123Z",
                   messages.last?.endedAt == "2026-09-01T12:03:11.456Z" else { exit(5) }
             // If only the previous finish time arrived, a repeated follow-up is still new.

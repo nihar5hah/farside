@@ -300,8 +300,27 @@ struct API: Codable, Sendable {
 
     func savesChats() async throws -> Bool { try await send("savesChats") }
     func sessions() async throws -> [Chat] { try await send("sessions") }
-    func history(_ id: String, limit: Int = 200) async throws -> [Message] {
-        try await send("history", id: id, limit: limit)
+    /// A session's messages, with the Mac's tag for them. Given the last ones, the Mac sends only what changed since.
+    struct History: Decodable {
+        var messages: [Message], tag: String?, drop = 0, keep = 0
+        private enum CodingKeys: CodingKey { case messages, tag, drop, keep }
+        init(from decoder: Decoder) throws {
+            if let all = try? [Message](from: decoder) { messages = all; return } // a Mac helper before 1.6
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            messages = try c.decode([Message].self, forKey: .messages)
+            tag = try c.decode(String.self, forKey: .tag)
+            (drop, keep) = (try c.decode(Int.self, forKey: .drop), try c.decode(Int.self, forKey: .keep))
+        }
+        func applied(to last: [Message]) throws -> History {
+            guard drop >= 0, keep >= 0, keep <= last.count - drop else { throw ConnectionError("Pull to load this session again.") }
+            var whole = self
+            whole.messages = last[drop..<(drop + keep)] + messages
+            return whole
+        }
+    }
+    func history(_ id: String, limit: Int = 200, last: History? = nil) async throws -> History {
+        let reply: History = try await send("history", id: id, limit: limit, have: last?.tag ?? "")
+        return try reply.applied(to: last?.messages ?? [])
     }
     func image(_ id: String, path: String) async throws -> Data {
         struct ImageData: Decodable { let data: Data }
@@ -422,6 +441,7 @@ struct API: Codable, Sendable {
         let limit: Int?
         let confirm: Bool?
         let photos: [Data]?
+        let have: String?
         let nonce = UUID().uuidString
     }
     private struct Failure: Decodable { let error: String }
@@ -429,13 +449,13 @@ struct API: Codable, Sendable {
     private func send<T: Decodable>(_ action: String, id: String? = nil,
                                      prompt: String? = nil, path: String? = nil, model: ModelChoice? = nil,
                                      effort: String? = nil, speed: String? = nil, permission: String? = nil, limit: Int? = nil,
-                                     confirm: Bool? = nil, photos: [Data] = []) async throws -> T {
+                                     confirm: Bool? = nil, photos: [Data] = [], have: String? = nil) async throws -> T {
         let verb = photos.isEmpty ? action : Self.photoVerbs[action] ?? action
         let encoder = JSONEncoder()
         encoder.outputFormatting = .withoutEscapingSlashes
         let body = try encoder.encode(Payload(action: verb, id: id, prompt: prompt, path: path, model: model,
                                               effort: effort, speed: speed, permission: permission, limit: limit, confirm: confirm,
-                                              photos: photos.isEmpty ? nil : photos))
+                                              photos: photos.isEmpty ? nil : photos, have: have))
         #if targetEnvironment(simulator) && DEBUG
         if hosts.isEmpty {
             return try await Samples.shared.response(action, id: id, prompt: prompt, path: path, model: model, photos: photos)

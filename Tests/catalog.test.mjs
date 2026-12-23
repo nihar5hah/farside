@@ -6,7 +6,7 @@ import { mkdtempSync, mkdirSync, writeFileSync, rmSync, symlinkSync } from 'node
 import { createHash } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { archived, history, historyImage, links, models, readableArchived, routines, search, sessionDetails, sessionFiles, stepDetail } from '../Mac/catalog.mjs';
+import { archived, history, historyImage, links, listed, models, readableArchived, routines, search, sessionDetails, sessionFiles, stepDetail } from '../Mac/catalog.mjs';
 
 const root = mkdtempSync(join(tmpdir(), 'sidecar-catalog-'));
 process.on('exit', () => rmSync(root, { recursive: true, force: true }));
@@ -727,7 +727,7 @@ test('history reuses a read until the log or session changes, and reports a read
   assert.deepEqual(history(dir, 's').map(m => m.text), ['First']);
   event(2, 'Second');
   db.exec('UPDATE bayside_sessions SET last_seq = 2');
-  assert.deepEqual(history(dir, 's').map(m => m.text), ['Changed', 'Second']);
+  assert.deepEqual(history(dir, 's').map(m => m.text), ['First', 'Second'], 'only the new row is read');
   db.exec('DROP TABLE bayside_events; DROP TABLE bayside_sessions');
   db.close();
   assert.equal(history(dir, 's'), null);
@@ -748,4 +748,68 @@ test('a fork of a private session never shows the private text', t => {
   const texts = id => history(root, id).map(m => m.text);
   assert.deepEqual(texts('a'), ['from open', 'own']);
   assert.deepEqual(texts('b'), ['own']);
+});
+
+test('history read as the log grows is the history read at once, after every single event', t => {
+  const dirs = ['grown', 'fresh'].map(() => mkdtempSync(join(tmpdir(), 'sidecar-grown-')));
+  t.after(() => dirs.forEach(dir => rmSync(dir, { recursive: true, force: true })));
+  const bay = new DatabaseSync(join(root, 'bayside.sqlite'), { readOnly: true }); // this file's logs
+  t.after(() => bay.close());
+  const from = bay.prepare('SELECT * FROM bayside_events WHERE session = ? ORDER BY seq');
+  const [grown, fresh] = dirs.map(dir => {
+    const db = new DatabaseSync(join(dir, 'bayside.sqlite'));
+    db.exec(`CREATE TABLE bayside_events (session TEXT, seq INTEGER, epoch INTEGER, at INTEGER, kind TEXT, body TEXT, PRIMARY KEY (session, seq));
+      CREATE TABLE bayside_sessions (session TEXT PRIMARY KEY, last_seq INTEGER)`);
+    return db;
+  });
+  const add = (db, s, e) => {
+    db.prepare('INSERT INTO bayside_events VALUES (?,?,1,?,?,?)').run(s, e.seq, e.at, e.kind, e.body);
+    db.prepare('INSERT INTO bayside_sessions VALUES (?1, ?2) ON CONFLICT DO UPDATE SET last_seq = ?2').run(s, e.seq);
+  };
+  const lifecycle = (turnId, event, timestamp) => ({ kind: 'custom', type: 'aside.message', data: { role: 'turn-lifecycle', turnId, event, timestamp } });
+  const tool = (id, name) => ({ kind: 'message', message: { role: 'assistant', content: [{ type: 'thinking', thinking: 'Hm' }, { type: 'toolCall', id, name, arguments: { title: 'Look', command: 'ls' } }] } });
+  const mixed = [
+    { kind: 'fork', from: 'chat', upTo: 7 },
+    lifecycle('m1', 'started', 1766000000000), user('m1', 'Go'), { kind: 'turnStart', turnId: 'm1', requestId: 'm1' }, tool('x1', 'bash'),
+    { kind: 'message', message: { role: 'toolResult', toolCallId: 'x1', isError: true, details: { elapsedMs: 5 }, content: [] } },
+    { kind: 'retry', attempt: 1 }, tool('x2', 'repl'), { kind: 'compaction', tokensBefore: 9000 }, say('Done <citation refs="s1">x</citation>'),
+    { kind: 'turnEnd', turnId: 'm1', status: 'completed' }, lifecycle('m1', 'finished', 1766000009000),
+    { kind: 'custom', type: 'aside.message', data: { role: 'user-message-metadata', metadata: { attachments: [] } } }, user('m2', 'More'),
+    { kind: 'turnStart', turnId: 'm2', requestId: 'm2' }, say('Working'), { kind: 'rewind', to: 14 }, user('m3', 'Again'),
+    { kind: 'turnStart', turnId: 'm3', requestId: 'm3' }, result({ details: { sources: [{ id: 's1', url: 'https://example.org/late' }] } }), tool('x3', 'bash'),
+    { kind: 'turnEnd', turnId: 'm3', status: 'failed', reason: 'No network' }, { kind: 'custom', type: 'aside.message', data: { role: 'compaction', tokensBefore: 5 } }, { kind: 'compaction', tokensBefore: 5 },
+    { kind: 'rewind', to: 10 }, // m1 is open again: its reply loses its end time
+  ].map((e, i) => ({ seq: i + 1, at: 1766000000000 + i * 1000, kind: e.kind, body: JSON.stringify(e) }));
+  let compared = 0;
+  // Rewinds, forks, cancels, deletes, notices, attachments, turns and steps.
+  const names = bay.prepare('SELECT session FROM bayside_events GROUP BY session HAVING count(*) < 100').all().map(r => r.session);
+  for (const s of ['chat', ...names.filter(n => n !== 'chat' && !n.includes('/')), 'mixed']) for (const e of s === 'mixed' ? mixed : from.all(s)) {
+    add(grown, s, e);
+    add(fresh, s, e);
+    // Its last_seq says nothing, so this side starts over every time.
+    fresh.prepare('UPDATE bayside_sessions SET last_seq = -1 WHERE session = ?').run(s);
+    assert.deepEqual(history(dirs[0], s, 200 + compared), history(dirs[1], s, 200 + compared), `${s} at ${e.seq}`);
+    compared++;
+  }
+  assert.ok(compared > 60, `${compared} compared`);
+  // A log that was replaced by a shorter one is read again from its start.
+  grown.exec("DELETE FROM bayside_events WHERE session = 'mixed' AND seq > 5; UPDATE bayside_sessions SET last_seq = 5 WHERE session = 'mixed'");
+  assert.doesNotMatch(JSON.stringify(history(dirs[0], 'mixed')), /Done|Working|Again/);
+});
+
+test('listed gives the rows of `aside session list`: never private, archived or child sessions, and nothing for an unknown table', t => {
+  const dir = mkdtempSync(join(tmpdir(), 'sidecar-listed-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  assert.equal(listed(dir), undefined);
+  const db = new DatabaseSync(join(dir, 'state.db'));
+  db.exec(`CREATE TABLE sessions (id TEXT, title TEXT, status TEXT, incognito INT, ephemeral INT, trigger TEXT, created_at INT, updated_at INT, read_at INT, pinned_at INT, archived_at INT, parent_id TEXT);
+    INSERT INTO sessions VALUES ('old','Old','idle',0,0,NULL,1766000000,1766000000,NULL,1766000001,NULL,NULL), ('new','New','running',0,1,'{"type":"user","source":"cli"}',1766000000,1766000009,1766000009,NULL,NULL,NULL),
+      ('secret','S','idle',1,0,NULL,1,1,1,NULL,NULL,NULL), ('away','A','idle',0,0,NULL,1,1,1,NULL,5,NULL), ('child','C','idle',0,0,NULL,1,1,1,NULL,NULL,'old')`);
+  assert.deepEqual(listed(dir), [
+    { id: 'new', title: 'New', status: 'running', incognito: false, ephemeral: true, trigger: { type: 'user', source: 'cli' },
+      createdAt: '2025-12-17T19:33:20.000Z', updatedAt: '2025-12-17T19:33:29.000Z', readAt: '2025-12-17T19:33:29.000Z', pinnedAt: null },
+    { id: 'old', title: 'Old', status: 'idle', incognito: false, ephemeral: false, trigger: undefined,
+      createdAt: '2025-12-17T19:33:20.000Z', updatedAt: '2025-12-17T19:33:20.000Z', readAt: null, pinnedAt: '2025-12-17T19:33:21.000Z' }]);
+  db.exec('ALTER TABLE sessions RENAME COLUMN archived_at TO hidden_at');
+  assert.equal(listed(dir), undefined, 'Aside changed its table: ask its command instead');
 });

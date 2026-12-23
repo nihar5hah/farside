@@ -433,6 +433,7 @@ private final class ChatsStore {
     // Internal non-observed bookkeeping
     @ObservationIgnored private var sessionsGeneration = 0
     @ObservationIgnored private var historyGenerationByChat: [String: Int] = [:]
+    @ObservationIgnored private var historyByChat: [String: API.History] = [:] // the last replies, to ask only for changes
     @ObservationIgnored private var activeTasks: [UUID: Task<Void, Never>] = [:]
     @ObservationIgnored private var noticeTasksByChat: [String: Task<Void, Never>] = [:]
 
@@ -533,6 +534,7 @@ private final class ChatsStore {
         Task {
             await refreshSessions(userInitiated: true, force: true)
             messagesByChat[id] = nil
+            historyByChat[id] = nil
         }
     }
 
@@ -672,9 +674,12 @@ private final class ChatsStore {
         }
 
         do {
-            let fetched = try await api.history(chatID, limit: extendedHistory.contains(chatID) ? 1000 : 200)
+            let reply = try await api.history(chatID, limit: extendedHistory.contains(chatID) ? 1000 : 200,
+                                              last: historyByChat[chatID])
             guard historyGenerationByChat[chatID] == nextGen else { return true }
-            messagesByChat[chatID] = fetched
+            historyByChat[chatID] = reply
+            let fetched = reply.messages
+            if messagesByChat[chatID] != fetched { messagesByChat[chatID] = fetched } // unchanged: nothing to redraw
             loadedHistoryIDs.insert(chatID)
             historyErrorByChat[chatID] = nil
 
@@ -685,6 +690,7 @@ private final class ChatsStore {
         } catch {
             if isCancellation(error) { return false }
             guard historyGenerationByChat[chatID] == nextGen else { return false }
+            historyByChat[chatID] = nil // load all of it next time
             if userInitiated || !loadedHistoryIDs.contains(chatID) {
                 historyErrorByChat[chatID] = friendlyErrorMessage(error)
             }

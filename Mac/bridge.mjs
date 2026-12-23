@@ -6,7 +6,7 @@ import { once } from 'node:events';
 import { closeSync, readFileSync, realpathSync } from 'node:fs';
 import { join } from 'node:path';
 import { gzipSync } from 'node:zlib';
-import { connect, Problem } from './aside.mjs';
+import { accountKey, connect, Problem } from './aside.mjs';
 import { request, status } from './refresh.mjs';
 import { save, turnOff, turnOn } from './remote.mjs';
 import { next, running, stop } from './video.mjs';
@@ -216,5 +216,6 @@ if (process.argv[2] === 'serve' && import.meta.filename === realpathSync(process
   if (mode !== 'serve' || !listeners.length) process.exit(1);
   const pem = readFileSync(Number(source));
   closeSync(Number(source));
+  accountKey().catch(() => {}); // the first request needs it: ask while the phone is still connecting
   await serve(pem, listeners.map(fd => ({fd:Number(fd)})), join(import.meta.dirname,'pairing.json'));
 }
