@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.6.1
+
+- **Long sessions open faster:** the newest messages show first, and the older ones are added above them right after. Before, a long session could freeze the app for about a second as it opened.
+
 ## 1.6
 
 - **Faster:** once Farside is connected, your Mac answers about 15 to 35 times faster when you load the session list or a session. Farside reads the list from Aside's database instead of starting Aside's command for every request, reads only what is new in a session, and sends only what changed. Through Connect from Anywhere, following a long running session takes about a hundredth of the data.

@@ -2075,7 +2075,9 @@ private struct ChatDetailView: View {
     @State private var wasBackgrounded = false
     @State private var appeared = false
     private static let pageSize = 32
-    @State private var visibleLimit = Self.pageSize
+    // A long reply takes the main thread 40 ms to lay out, so a session opens with its newest rows. The rest of the page
+    // is added above them while you are at the end, where that moves nothing.
+    @State private var visibleLimit = 8
     @State private var jumps = 0
     @State private var scrollingToEnd = false   // our own animated jump to the end, not the reader's scroll
     @State private var sends = 0
@@ -2143,6 +2145,7 @@ private struct ChatDetailView: View {
         let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
         let matches = term.isEmpty ? messages : messages.filter { $0.text.localizedCaseInsensitiveContains(term) }
         let visible = matches.suffix(visibleLimit)
+        let adding = visibleLimit < Self.pageSize && matches.count > visibleLimit && followingLatest && !dragging
         ScrollViewReader { proxy in
             ScrollView {
                 // Measure the actual rows. LazyVStack can loop adjusting its estimated offset on long replies.
@@ -2263,6 +2266,13 @@ private struct ChatDetailView: View {
             .softTopEdge(!searching)
             .background(Color.paper.ignoresSafeArea())
             .defaultScrollAnchor(.bottom, for: .initialOffset)
+            .task(id: adding) {
+                while adding && visibleLimit < Self.pageSize {
+                    try? await Task.sleep(for: .milliseconds(100))
+                    if Task.isCancelled { return }
+                    visibleLimit += 2
+                }
+            }
             // Opening the keyboard or resolving a thumbnail changes the end without adding a row.
             .onScrollGeometryChange(for: CGFloat.self) { geometry in
                 endOffset(geometry)
@@ -2333,7 +2343,7 @@ private struct ChatDetailView: View {
                 if !followingLatest { reading = self.messages }
             }
             .onChange(of: visibleLimit) { before, after in
-                if after > before && matches.count > before {
+                if after > max(before, Self.pageSize) && matches.count > before { // a button, not the rest of the first page
                     let boundary = matches[matches.count - before]
                     proxy.scrollTo(boundary.id, anchor: .center)
                 }
@@ -2663,7 +2673,7 @@ private struct ChatDetailView: View {
 
     private func scrollToBottom(proxy: ScrollViewProxy, animated: Bool) {
         reading = nil
-        visibleLimit = Self.pageSize
+        visibleLimit = min(visibleLimit, Self.pageSize)
         store.extendedHistory.remove(chatID) // back to the latest page: stop fetching 1,000 messages on every poll
         if animated {
             scrollingToEnd = true
